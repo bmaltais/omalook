@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "1b7e7c043014ecef0e0e161691655150b0e51d54"
+    "commit": "9f9a46ab19302b681026f16dc973e41c8d798b88"
   },
   "install": [
     "./install.sh",
@@ -36,7 +36,7 @@
       },
       {
         "name": "topbar",
-        "description": "Omarchy's top bar loses the network, bluetooth and audio icons that StartBar's Quick Settings shows (only with a StartBar that has Quick Settings)",
+        "description": "Omarchy's top bar loses the network, bluetooth, audio and tray icons that StartBar's Quick Settings and ^ tray overflow show (only with a StartBar that has them; plugin widgets stay)",
         "default": true
       },
       {
