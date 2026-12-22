@@ -1,0 +1,4 @@
+#!/bin/bash
+# test double for `omarchy theme set NAME` (the panel's Use button): recorded, nothing else
+jq -nc '["omarchy"] + $ARGS.positional' --args -- "$@" >>"${PANEL_STATE:?}/calls.jsonl"
+echo "stub omarchy: $*"

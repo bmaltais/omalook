@@ -1,0 +1,92 @@
+#!/bin/bash
+# Runs the panel's QML (plugin/) offscreen against a stub omalook, in a scratch home: no window on any screen, nothing of the
+# owner's read or written. Needs quickshell and an Omarchy checkout ($OMARCHY_PATH, default /usr/share/omarchy); skips itself
+# when they are not there. PANEL_OUT=DIR also saves pictures of the card there.
+set -u
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+here=$root/tests/panel
+omarchy=${OMARCHY_PATH:-/usr/share/omarchy}
+if [[ ! -f $omarchy/shell/shell.qml ]] || ! command -v quickshell >/dev/null; then
+  echo "panel tests: skipped (no quickshell or Omarchy shell)"
+  exit 0
+fi
+out=${PANEL_OUT:-}
+[[ -z $out ]] || mkdir -p "$out"
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+fail() { echo "FAIL: $*"; failed=1; }
+
+# The scratch shell: Omarchy's own modules (qs.Commons, qs.Ui), our plugin folder and the harness' shell.qml.
+cfg=$scratch/config
+mkdir -p "$cfg"
+for item in "$omarchy"/shell/*; do [[ $(basename "$item") == shell.qml ]] || ln -s "$item" "$cfg/$(basename "$item")"; done
+ln -s "$root/plugin" "$cfg/omalook-panel"
+cp "$here/shell.qml" "$cfg/shell.qml"
+
+# qmllint, when there is one: the plugin's files must load and use their imports; the checks that are noise for any Quickshell
+# plugin (qs.* singletons are untyped to it, ids of the enclosing file used by inline components) are off.
+lint=$(command -v qmllint6 || command -v qmllint || ls /usr/lib/qt6/bin/qmllint 2>/dev/null || true)
+if [[ -n $lint ]]; then
+  mkdir -p "$scratch/lint" && ln -s "$omarchy/shell" "$scratch/lint/qs"
+  problems=$("$lint" -I "$scratch/lint" -I /usr/lib/qt6/qml --unqualified disable --missing-property disable --block-scope-var-declaration disable \
+    --incompatible-type disable --unresolved-type disable --signal-handler-parameters disable "$root"/plugin/*.qml 2>&1 || true)
+  [[ -z $problems ]] || fail "panel: qmllint says: $problems"
+fi
+
+run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
+  local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
+  local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
+  mkdir -p "$state" "$home/.config/omarchy/themes" "$home/.local/state/omarchy"
+  for t in frost nord glassy omadows windows-frost windows-nord windows-sleighride; do mkdir -p "$home/.config/omarchy/themes/$t"; done
+  mkdir -p "$home/.local/state/omarchy/current/theme"
+  cp "$here/fixtures/theme/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
+  cp "$here/fixtures/$fixture" "$state/status.json"
+  cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
+  [[ -z $code ]] || echo "$code" >"$state/exit"
+  if [[ $bin == bin ]]; then path=$here/bin:/usr/bin:/bin; else path=/usr/bin:/bin; fi
+  # No display of any kind: the card is drawn offscreen with the software renderer.
+  (cd "$scratch" && env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE \
+    HOME="$home" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
+    PANEL_STATE="$state" PANEL_SCENARIO="$name" PANEL_OUT="$out" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
+    timeout 90 quickshell -p "$cfg" --no-color >"$log" 2>&1 </dev/null)
+  local rc=$?
+  [[ -z $out ]] || cp "$log" "$out/$name.log"
+  grep '^ *TEST FAIL' "$log" | sed 's/^ *//' | while read -r line; do echo "FAIL: panel $name: $line"; done
+  grep -q 'TEST FAIL' "$log" && failed=1
+  grep -q 'TEST DONE 0' "$log" || { fail "panel $name: the scenario did not finish (exit $rc)"; sed 's/^/    /' "$log" | tail -25; }
+  # QML warnings of our own files (an unknown property, a failed binding) are failures too
+  if grep -E 'WARN|ERROR' "$log" | grep -F "$root/plugin" | grep -vE 'FolderListModel|libEGL' >"$scratch/warn"; [[ -s $scratch/warn ]]; then
+    fail "panel $name: QML warnings: $(head -5 "$scratch/warn")"
+  fi
+  PANEL_LAST_STATE=$state
+}
+
+run_scenario windows windows.status.json
+state=$PANEL_LAST_STATE
+[[ ! -e $scratch/pwned && ! -e $scratch/home-windows/pwned && ! -e pwned ]] || fail "panel: a theme name was run by a shell"
+[[ $(wc -l <"$state/calls.jsonl") -ge 15 ]] || fail "panel: too few commands were recorded"
+run_scenario macos macos.status.json
+run_scenario fail windows.status.json bin 3
+run_scenario nobin windows.status.json nobin
+
+# every string the panel uses is in en.json, and every string in en.json is used
+used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)
+used+=$'\n'$(grep -rhoE '"(error|activity)\.[a-zA-Z]+"' "$root"/plugin/*.qml | tr -d '"' | sort -u)
+used+=$'\n'$(grep -oE '"(activity|error)\.[a-zA-Z]*' "$root"/plugin/*.qml | sed 's/.*"//' | sort -u)
+for kind in look extraOn extraOff dress redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
+for k in status error.dress error.accent; do used+=$'\n'"error.${k#error.}"; done
+used=$(echo "$used" | sed '/^$/d' | sort -u)
+have=$(jq -r 'keys[]' "$root/plugin/i18n/en.json" | sort -u)
+missing=$(comm -23 <(echo "$used") <(echo "$have") | grep -v '^activity\.$' | grep -v '^error\.$' || true)
+[[ -z $missing ]] || fail "panel: strings used but not in i18n/en.json: $(echo "$missing" | tr '\n' ' ')"
+unused=$(comm -13 <(echo "$used") <(echo "$have") || true)
+[[ -z $unused ]] || fail "panel: strings in i18n/en.json that nothing uses: $(echo "$unused" | tr '\n' ' ')"
+# the manifest and the catalogue are JSON, the manifest is the plugin the installer expects
+jq -e '.id == "io.github.bmaltais.omalook-panel" and .entryPoints.barWidget == "Panel.qml" and (.kinds | index("bar-widget"))' "$root/plugin/manifest.json" >/dev/null || fail "panel: manifest.json"
+for f in "$root"/plugin/i18n/*.json; do jq -e 'type == "object"' "$f" >/dev/null || fail "panel: $f is not a JSON object"; done
+
+((failed == 0)) && echo "panel tests: ok"
+exit "$failed"

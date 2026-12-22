@@ -28,13 +28,17 @@ done
 # ---- omalook against fake looks, in scratch homes
 "$root/tests/omalook.sh" || failed=1
 
+# ---- the settings panel's QML, offscreen against a stub omalook (skips itself with no quickshell or no Omarchy checkout)
+"$root/tests/panel/run.sh" || failed=1
+
 # ---- the owner's real situation, with the real omadows and omatosh repos (skips itself when they are not at ~/github)
 "$root/tests/owner-situation.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
   shellcheck "$root/omalook" "$root/install.sh" "$root/scripts/check" "$root/scripts/pin" "$root"/tests/*.sh \
-    "$root/tests/fixtures/look/install.sh" "$root/tests/fixtures/look/uninstall.sh" "$root/tests/fixtures/look/extras" "$root/tests/fixtures/look/dress" "$root/tests/fixtures/look/accent" || failed=1
+    "$root/tests/fixtures/look/install.sh" "$root/tests/fixtures/look/uninstall.sh" "$root/tests/fixtures/look/extras" "$root/tests/fixtures/look/dress" "$root/tests/fixtures/look/accent" \
+    "$root/tests/panel/run.sh" "$root/tests/panel/bin/omalook" "$root/tests/panel/bin/omarchy" || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

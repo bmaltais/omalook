@@ -21,11 +21,13 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState` and `extras` with `state`, `ours`, `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
+| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
 | `omalook remove LOOK [--yes]` | Uninstall a look completely (through `stock` first when it is the current one). Its remembered tweaks go with it. |
+| `omalook extras on\|off NAME...` | Turn extras of the current look on or off, one by one (below). |
+| `omalook panel install\|remove\|open\|status` | The settings panel for the Omarchy shell (below). |
 | `omalook memory [LOOK\|stock]` | The StartBar tweaks remembered for each look (below). |
 | `omalook forget LOOK\|stock\|all` | Drop them. |
 | `omalook dress THEME [--light\|--dark] [--accent X]`, `omalook dress --install URL [--no-switch]`, `--list`, `--remove THEME`, `--refresh-modules` | Dress an Omarchy theme in the current look, or install a theme and dress it (below). |
@@ -124,6 +126,55 @@ look's). `--look NAME` is omalook's: it picks the look (default: the current loo
 required) and is not passed on. The command's exit status is omalook's. When the look has no `dress` key, omalook says so
 and runs nothing: the macOS look cannot dress themes until omatosh gets its own `./dress`. When the look's pin
 predates its `dress` command, omalook says that too; bump the pin (`scripts/pin`).
+
+## Extras, one at a time
+
+`omalook set` turns the extras of a look on together. `omalook extras on|off NAME...` changes some of them afterwards, in the
+current look (not `stock`, which has none; the look must be installed), by the same rules as `set`:
+
+- An extra omalook turns on is recorded as managed, so leaving the look turns it off and puts your earlier value back.
+  `extras off` turns off an extra that is managed (or that the look holds a record for: `NAME on ours`).
+- An extra that is on with no such record is **yours**: `extras on` leaves it alone and `extras off` refuses (exit 1) and
+  changes nothing. Turning off something omalook did not turn on could lose your setup.
+- An unknown name is refused before anything runs. One that fails to turn on is reported, exits 1 and is not recorded.
+- Your StartBar tweaks of the extra's keys are saved before and put back after (`omalook: windows: your tweaks are back: ...`),
+  so turning the taskbar off and on again keeps your icon alignment. They are kept for a key whose extra is off meanwhile.
+
+## Panel
+
+`omalook panel install` puts a settings panel on the Omarchy bar, for the days you would rather not type: a shell plugin
+(`plugin/`, id `io.github.bmaltais.omalook-panel`) that is one scrollable card, with the Omarchy theme and motion, keyboard
+friendly (Tab and Shift+Tab, Enter or Space, Escape). It has no logic of its own: it reads `omalook status --json`,
+`omalook dress --list --json` and `omalook accent --status --json`, and everything it does is one omalook command run as an
+argument list, never through a shell (a theme name or a URL that was typed cannot become a command). After each command it
+reads the JSON again. One command runs at a time; the buttons are off meanwhile.
+
+1. **Look**: every look and stock, with the current one marked. *Switch* asks first (it changes the whole desktop: theme, windows,
+   bar and shortcuts); a look that is not installed says where it would be downloaded from and at which commit, and only then
+   runs `omalook set LOOK --yes`. The progress and the end of the command's output are at the foot of the card (*Show output*).
+2. **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
+3. **Themes** (only for a look that dresses themes, the Windows look): the dressed themes with what they are made from and
+   what is wrong with them (the source changed, is gone, has broken wallpaper links, or the look's files are out of date), and
+   *Use* (`omarchy theme set`), *Re-dress* and *Remove* (asked twice; not for the active theme). *Install a theme from a git
+   URL* runs `omalook dress --install`; *Dress a theme you have* lists the installed themes that are neither dressed nor a look's
+   own, from the folders of `~/.config/omarchy/themes` and Omarchy's own themes.
+4. **Accent colour** (same condition, and a look that has an accent command): the mode and the colour, the contrast of each theme,
+   a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
+
+With the macOS look the themes and accent are replaced by a note that they are not supported for it yet.
+
+```bash
+omalook panel install      # copy plugin/ to ~/.config/omarchy/plugins/ and put its icon on the bar (omarchy bar put)
+omalook panel open         # the same as the icon: omarchy-shell shell toggle io.github.bmaltais.omalook-panel
+omalook panel status       # installed, up to date with this checkout, enabled
+omalook panel remove       # turn it off and delete that folder; nothing else is touched
+```
+
+The panel is installed as a **copy** with a marker file (`.omalook`), not a link: it keeps working when this checkout moves or
+is deleted, and the marker is how `install`, `remove` and `status` tell their own folder from somebody else's of the same name,
+which they refuse and leave alone (a link of that name too). Run `install` again after updating omalook: that is the update.
+The panel runs `omalook` by name and adds `~/.local/bin` to its path, so `./install.sh` (which links it there) is enough.
+Bind a key in Hyprland to `omalook panel open` to open it from the keyboard.
 
 ## Your tweaks are remembered per look
 
@@ -241,7 +292,13 @@ look that records nothing), dressed themes (recognised, `stock` back to the sour
 `.dressed` not claimed), `dress` and `accent` (each form passed through, `--look`, awkward arguments kept, the exit status, no
 `dress` key, stock, a pin that lacks the command, the manifest check), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
 kept through rotations, first visits, a failed switch retried, forget, remove, corrupt and wrong-typed snapshots, unsupported
-keys, a pin changed in one look being global, omadows' old `taskbar-memory.json` imported once. `tests/owner-situation.sh` replays the
+keys, a pin changed in one look being global, omadows' old `taskbar-memory.json` imported once. `extras` (on, off, twice, a name that is unknown, an extra that is yours, one that fails, your tweaks kept) and `panel`
+(install, again, a changed copy, remove, a foreign folder or link refused, no shell running) are covered there too.
+`tests/panel/run.sh` loads the panel's QML offscreen in a scratch shell (`quickshell` with `QT_QPA_PLATFORM=offscreen`, no
+display) against a stub `omalook`: the model reads the JSON, runs every action with the exact argument list expected, refuses
+every bad name, URL and colour, and survives a failing command and a missing `omalook`; the plugin's strings are checked
+against `i18n/en.json`, and `qmllint` runs when there is one. `PANEL_OUT=DIR tests/panel/run.sh` also saves pictures of the
+card there. It skips itself without quickshell and an Omarchy checkout. `tests/owner-situation.sh` replays the
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its
 own installers, `add`, `set windows`, `set macos`, `set windows`, `set stock` ends on the original theme with every
 value back (a tweak in each look kept for it), a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.

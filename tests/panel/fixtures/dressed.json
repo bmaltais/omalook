@@ -1,0 +1,8 @@
+[
+  {"name": "windows-frost", "source": "frost", "mode": "dark", "dressedAt": "2026-12-22T16:19:00", "accent": null, "forcedMode": null,
+   "sourceInstalled": true, "sourceUpdated": true, "brokenLinks": 0, "modulesStale": false, "active": true},
+  {"name": "windows-sleighride", "source": "sleighride", "mode": "dark", "dressedAt": "2026-12-22T16:36:00", "accent": "#e81123", "forcedMode": null,
+   "sourceInstalled": false, "sourceUpdated": false, "brokenLinks": 2, "modulesStale": true, "active": false},
+  {"name": "windows-nord", "source": "nord", "mode": "light", "dressedAt": "2026-12-22T16:20:00", "accent": null, "forcedMode": "light",
+   "sourceInstalled": true, "sourceUpdated": false, "brokenLinks": 0, "modulesStale": false, "active": false}
+]

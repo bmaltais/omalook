@@ -1,0 +1,6 @@
+{"mode": "wallpaper", "base": "#eeaf6e", "source": "wallpaper",
+ "themes": [
+  {"name": "omadows", "kind": "own", "accent": "#eeaf6e", "accentContrast": 8.5, "selection": "#774817", "selectionContrast": 7.7, "selectionText": "#ffffff", "override": null, "surface": "#202020", "shipped": null, "asWritten": true},
+  {"name": "windows-frost", "kind": "dressed", "accent": "#5e81ac", "accentContrast": 3.4, "selection": null, "selectionContrast": null, "selectionText": null, "override": null, "surface": "#202020", "sourceInstalled": true, "source": "frost"},
+  {"name": "windows-nord", "kind": "dressed", "accent": "#88c0d0", "accentContrast": 9.1, "selection": null, "selectionContrast": null, "selectionText": null, "override": "#88c0d0", "surface": "#202020", "sourceInstalled": true, "source": "nord"}
+ ]}

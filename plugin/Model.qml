@@ -1,0 +1,278 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Qt.labs.folderlistmodel
+import "Validate.js" as Validate
+
+// What the panel knows and does. It has no logic of its own: everything it shows is read from omalook's JSON
+// (`status --json`, `dress --list --json`, `accent --status --json`) and every action is one omalook command, run as an argv
+// array (no shell, so a theme name or a URL that was typed cannot become a command). One command at a time; after each, the
+// JSON is read again.
+Item {
+  id: root
+  visible: false
+
+  readonly property string homeDir: Quickshell.env("HOME") || ""
+  readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || ""
+  // The shell does not always have ~/.local/bin (where omalook's install.sh puts it) on its PATH.
+  readonly property string searchPath: homeDir + "/.local/bin:" + (Quickshell.env("PATH") || "/usr/local/bin:/usr/bin:/bin")
+
+  // ---- what omalook said
+  property var status: null
+  property var dressed: []
+  property var accent: null
+  property string readError: ""        // a key of i18n/en.json, or ""
+  property bool loaded: false
+
+  readonly property var lookInfo: {
+    if (!status) return null
+    for (var i = 0; i < status.looks.length; i++) if (status.looks[i].name === status.look) return status.looks[i]
+    return null
+  }
+  readonly property bool lookInstalled: lookInfo !== null && lookInfo.installState === "installed"
+  readonly property bool canDress: lookInstalled && lookInfo.dress === true
+  readonly property bool canAccent: canDress && lookInfo.accent === true
+
+  // Installed themes that can be dressed: not a dressed theme, not a theme of a look, whose folder name is safe to pass on.
+  readonly property var installable: {
+    var seen = {}, skip = {}, names = []
+    for (var d = 0; d < dressed.length; d++) skip[dressed[d].name] = true
+    if (status) for (var l = 0; l < status.looks.length; l++) {
+      var themes = status.looks[l].themes || {}
+      for (var key in themes) skip[themes[key]] = true
+    }
+    var models = [userThemes, stockThemes]
+    for (var m = 0; m < models.length; m++) for (var i = 0; i < models[m].count; i++) {
+      var name = String(models[m].get(i, "fileName"))
+      if (seen[name] || skip[name] || Validate.themeName(name) === "") continue
+      seen[name] = true
+      names.push(name)
+    }
+    return names.sort()
+  }
+
+  FolderListModel {
+    id: userThemes
+    folder: "file://" + encodeURI(root.homeDir + "/.config/omarchy/themes")
+    showFiles: false
+    showDotAndDotDot: false
+  }
+  FolderListModel {
+    id: stockThemes
+    folder: root.omarchyPath === "" ? "" : "file://" + encodeURI(root.omarchyPath + "/themes")
+    showFiles: false
+    showDotAndDotDot: false
+  }
+
+  // ---- what is running
+  property bool reading: false          // the JSON is being read
+  property bool acting: false           // an action runs, and then the JSON is read again
+  readonly property bool busy: reading || acting
+  property var activity: null           // { kind, arg } of the action that runs now
+  // The last action: what it was, its exit status, the tail of its output.
+  property var lastActivity: null
+  property int lastCode: 0
+  property string logText: ""
+
+  // One command, its output and exit status. `finished` comes once, when the process has ended and both streams are read.
+  component Runner: Process {
+    id: runner
+    property string outText: ""
+    property string errText: ""
+    property int code: -1
+    property bool outDone: false
+    property bool errDone: false
+    property bool ended: false
+    property bool reported: false
+    signal finished(int code, string out, string err)
+
+    environment: ({ "PATH": root.searchPath })
+
+    function start(argv) {
+      outText = ""; errText = ""; code = -1; outDone = false; errDone = false; ended = false; reported = false
+      command = argv
+      running = true
+      startCheck.restart()
+    }
+    function report() {
+      if (reported) return
+      reported = true
+      finished(code, outText, errText)
+    }
+    function check() { if (outDone && errDone && ended) report() }
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: { runner.outText = text; runner.outDone = true; runner.check() }
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: { runner.errText = text; runner.errDone = true; runner.check() }
+    }
+    onExited: function(exitCode) {
+      runner.code = exitCode
+      runner.ended = true
+      runner.check()
+      grace.restart()
+    }
+    // A command that could not start (no such program) never exits: Quickshell only logs it. That is a failure as well.
+    property Timer startCheck: Timer {
+      interval: 300
+      onTriggered: if (!runner.running && !runner.ended && !runner.reported) { runner.code = 127; runner.outDone = true; runner.errDone = true; runner.ended = true; runner.report() }
+    }
+    // A stream that never says it ended must not keep the panel waiting.
+    property Timer grace: Timer { interval: 400; onTriggered: if (runner.ended) runner.report() }
+  }
+
+  Runner { id: statusRun; onFinished: function(code, out) { root.statusRead(code, out) } }
+  Runner { id: dressRun; onFinished: function(code, out) { root.dressRead(code, out) } }
+  Runner { id: accentRun; onFinished: function(code, out) { root.accentRead(code, out) } }
+  Runner { id: actionRun; onFinished: function(code, out, err) { root.actionEnded(code, out, err) } }
+
+  property int readsLeft: 0
+  property int readTimeout: 20000
+
+  function refresh() {
+    if (!busy) startReads()
+  }
+
+  function startReads() {
+    reading = true
+    readsLeft = 1
+    watchdog.restart()
+    statusRun.start(["omalook", "status", "--json"])
+  }
+
+  function readDone() {
+    readsLeft--
+    if (readsLeft > 0) return
+    watchdog.stop()
+    reading = false
+    acting = false
+    activity = null
+  }
+
+  function statusRead(code, out) {
+    var data = Validate.parseJson(out)
+    if (code !== 0 || !data || !Array.isArray(data.looks) || typeof data.look !== "string") {
+      readError = "error.status"
+      readDone()
+      return
+    }
+    readError = ""
+    status = data
+    loaded = true
+    readsLeft = 1 + (canDress ? 1 : 0) + (canAccent ? 1 : 0)
+    if (canDress) dressRun.start(["omalook", "dress", "--list", "--json"])
+    else dressed = []
+    if (canAccent) accentRun.start(["omalook", "accent", "--status", "--json"])
+    else accent = null
+    readDone()
+  }
+
+  function dressRead(code, out) {
+    var data = Validate.parseJson(out)
+    if (code === 0 && Array.isArray(data)) {
+      dressed = data.filter(function(r) { return r && typeof r.name === "string" && Validate.themeName(r.name) !== "" })
+    } else {
+      dressed = []
+      readError = "error.dress"
+    }
+    readDone()
+  }
+
+  function accentRead(code, out) {
+    var data = Validate.parseJson(out)
+    if (code === 0 && data && typeof data === "object" && Array.isArray(data.themes)) accent = data
+    else { accent = null; readError = "error.accent" }
+    readDone()
+  }
+
+  // Nothing may leave the panel waiting for ever on a command that cannot start (no omalook on the PATH).
+  Timer {
+    id: watchdog
+    interval: root.readTimeout
+    onTriggered: {
+      statusRun.running = false
+      dressRun.running = false
+      accentRun.running = false
+      if (!root.loaded) root.readError = "error.status"
+      root.readsLeft = 0
+      root.readDone()
+    }
+  }
+
+  // ---- the actions: one omalook command each
+  // act(kind, arg, argv): false when something runs already (the panel disables its buttons then too).
+  function act(kind, arg, argv) {
+    if (busy) return false
+    activity = { kind: kind, arg: arg }
+    acting = true
+    actionRun.start(argv)
+    return true
+  }
+
+  function actionEnded(code, out, err) {
+    lastActivity = activity
+    lastCode = code
+    logText = Validate.tail(out.replace(/\n+$/, "") + (out !== "" && err !== "" ? "\n" : "") + err, 14, 3000)
+    startReads()
+  }
+
+  function lookState(name) {
+    if (!status) return ""
+    for (var i = 0; i < status.looks.length; i++) if (status.looks[i].name === name) return status.looks[i].installState
+    return ""
+  }
+
+  // Switch the whole desktop. A look that is not installed is installed first; the panel has asked for that (the CLI would
+  // ask on a terminal, and there is none here).
+  function setLook(name) {
+    if (name !== "stock" && Validate.word(name) === "") return false
+    var argv = ["omalook", "set", name]
+    if (name !== "stock" && lookState(name) !== "installed") argv.push("--yes")
+    return act("look", name, argv)
+  }
+
+  function setExtra(name, on) {
+    if (Validate.word(name) === "") return false
+    return act(on ? "extraOn" : "extraOff", name, ["omalook", "extras", on ? "on" : "off", name])
+  }
+
+  function dressTheme(name) {
+    if (Validate.themeName(name) === "") return false
+    return act("dress", name, ["omalook", "dress", name])
+  }
+
+  // Dress it again from the theme it was made from.
+  function redress(record) {
+    if (!record || !record.sourceInstalled || typeof record.source !== "string") return false
+    if (Validate.themeName(record.source) === "") return false
+    return act("redress", record.name, ["omalook", "dress", record.source])
+  }
+
+  function useTheme(name) {
+    if (Validate.themeName(name) === "") return false
+    return act("use", name, ["omarchy", "theme", "set", name])
+  }
+
+  function removeTheme(name) {
+    if (Validate.themeName(name) === "") return false
+    return act("remove", name, ["omalook", "dress", "--remove", name])
+  }
+
+  function installTheme(url) {
+    var clean = Validate.gitUrl(url)
+    if (clean === "") return false
+    return act("install", clean, ["omalook", "dress", "--install", clean])
+  }
+
+  function applyAccent(text) {
+    var color = Validate.hexColor(text)
+    if (color === "") return false
+    return act("accent", color, ["omalook", "accent", color])
+  }
+
+  function accentFromWallpaper() { return act("accentWallpaper", "", ["omalook", "accent", "--from-wallpaper"]) }
+  function accentReset() { return act("accentReset", "", ["omalook", "accent", "--reset"]) }
+}
