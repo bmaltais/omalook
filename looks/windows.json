@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "dcdc2bd35b01808c8a4e2961ecb57234d35473c7"
+    "commit": "1fc8a33c39b9cf8b3470a20755257967b160d030"
   },
   "install": [
     "./install.sh",
@@ -46,7 +46,7 @@
       },
       {
         "name": "appearance",
-        "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once)",
+        "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once; leave parts out with words in ~/.config/omadows/appearance-skip)",
         "default": true
       },
       {
