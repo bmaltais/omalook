@@ -105,18 +105,24 @@ grep -q 'your earlier theme: retro-82' "$scratch/out" || fail "set windows: did 
 grep -q 'already on (yours)' "$scratch/out" && fail "set windows: took an extra the look turned on for the owner's"
 [[ $(active) == omadows && $(extras "$omadows") == "appearance on ours floating on ours taskview off taskbar on ours topbar off switcher on ours " ]] || fail "set windows: theme $(active), extras $(extras "$omadows")"
 [[ $(extras "$omatosh") == "panel off " ]] || fail "set windows: the macOS panel is still on: $(extras "$omatosh")"
+sbset() { jq --arg k "$1" --argjson v "$2" '(.plugins[] | select(.id == "io.github.bmaltais.startbar"))[$k] = $v' "$home/.config/omarchy/shell.json" >"$home/shell.new" && mv "$home/shell.new" "$home/.config/omarchy/shell.json"; }
+sbset alignment '"right"'                                       # a tweak in the Windows look
 om set macos >"$scratch/out" 2>&1 || { fail "set macos failed"; cat "$scratch/out"; }
 [[ $(active) == glassy && $(extras "$omatosh") == "panel on ours " ]] || fail "set macos: theme $(active), panel $(extras "$omatosh")"
 [[ $(extras "$omadows") == "appearance off floating on taskview off taskbar off topbar off switcher off " ]] || fail "set macos: windows extras not off (floating stays on: it was the owner's own default): $(extras "$omadows")"
 [[ $(layout) == floating && $(sb) == '["left",1,null]' && ! -e $st/omadows/taskbar.json ]] || fail "set macos: layout $(layout), StartBar $(sb)"
 [[ ! -e $home/.config/omarchy/plugins/io.github.bmaltais.omadows-switcher ]] || fail "set macos: the Alt+Tab plugin is still installed"
 [[ $(cat "$home/gs/gtk-theme") == "'Adwaita'" && $(cat "$home/gs/icon-theme") == "'Adwaita'" && $(cat "$home/gs/cursor-theme") == "'default'" ]] || fail "set macos: GTK values not back"
+sbset alignment '"middle"'                                      # a different tweak in the macOS look
 om set windows >"$scratch/out" 2>&1 || { fail "set windows (2) failed"; cat "$scratch/out"; }
+[[ $(sb) == '["right",0.85,"bottom"]' ]] || fail "set windows (2): the Windows tweak is not back: $(sb)"
+grep -q 'windows: your tweaks are back: alignment=right' "$scratch/out" || fail "set windows (2): not said: $(cat "$scratch/out")"
 [[ $(active) == omadows && $(extras "$omatosh") == "panel off " ]] || fail "set windows (2): theme $(active), panel $(extras "$omatosh")"
 [[ $(extras "$omadows") == "appearance on ours floating on taskview off taskbar on ours topbar off switcher on ours " ]] || fail "set windows (2): $(extras "$omadows")"
 [[ $(jq -r .previousTheme "$st/omalook/state.json") == retro-82 ]] || fail "the recorded theme changed: $(jq -r .previousTheme "$st/omalook/state.json")"
 
 # ---- stock
+sbset alignment '"top"'                                         # and the Windows look is left again
 om set stock >"$scratch/out" 2>&1 || { fail "set stock failed"; cat "$scratch/out"; }
 grep -q 'switching back to retro-82 (' "$scratch/out" || fail "stock: does not say what it restores and why: $(cat "$scratch/out")"
 [[ $(active) == retro-82 ]] || fail "stock: theme is $(active), not retro-82"
@@ -124,6 +130,8 @@ grep -q 'switching back to retro-82 (' "$scratch/out" || fail "stock: does not s
 [[ $(layout) == floating && $(sb) == '["left",1,null]' && $(cat "$home/gs/gtk-theme") == "'Adwaita'" ]] || fail "stock: values not back"
 [[ -f $themes/omadows/.omadows && -f $themes/glassy/.omatosh ]] || fail "stock: a theme was deleted"
 [[ ! -e $st/omalook/state.json ]] || fail "stock: kept the state"
+om set macos >/dev/null 2>&1
+[[ $(sb) == '["middle",1,null]' ]] || fail "back in macOS: its tweak is not back: $(sb)"
 om set stock >"$scratch/out" 2>&1 || fail "second stock failed"
 [[ $(active) == retro-82 ]] || fail "second stock changed the theme to $(active)"
 

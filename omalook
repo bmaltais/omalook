@@ -7,6 +7,8 @@
 #   omalook remove LOOK                   uninstall a look completely
 #   omalook add PATH|GIT-URL [--commit SHA]   register a look from its omalook.json
 #   omalook validate PATH|FILE            check a look's omalook.json
+#   omalook memory [LOOK|stock]           what is remembered of your StartBar tweaks, per look
+#   omalook forget LOOK|stock|all         drop it
 # Options of set: --yes (install a missing look without asking), --mode dark|light, --extras LIST|all|none.
 # A look is a repo with an omalook.json (README.md says what is in it). omalook never reimplements an installer: it
 # runs the look's own install.sh and extras script. Needs bash, jq, git; no daemon, no root.
@@ -21,6 +23,11 @@ registry=$data/registry
 clones=$data/looks
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/omalook
 state_file=$state_dir/state.json
+memory_dir=$state_dir/looks
+baseline=_baseline
+shell_json=$HOME/.config/omarchy/shell.json
+startbar_id=io.github.bmaltais.startbar
+legacy_memory=${XDG_STATE_HOME:-$HOME/.local/state}/omadows/taskbar-memory.json
 themes_dir=$HOME/.config/omarchy/themes
 omarchy_state=$HOME/.local/state/omarchy/current
 
@@ -30,7 +37,7 @@ say() { echo "omalook: $*"; }
 warn() { echo "omalook: $*" >&2; }
 
 usage() {
-  sed -n '2,11p' "$self" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//' >&2
   exit 1
 }
 
@@ -273,6 +280,162 @@ state_update() { # state_update JQ-ARGS...: replaces the file atomically
   if state_json | jq "$@" >"$tmp"; then mv "$tmp" "$state_file"; else rm -f "$tmp"; die "could not write $state_file."; fi
 }
 
+# ---------------------------------------------------------------- your tweaks, per look
+# The StartBar keys that a look's extras set (`extras keys`, a JSON object {KEY: sample value}) are what omalook remembers per
+# look: when a look is left, the current values of those keys (present or absent, and the value) are saved to
+# $memory_dir/LOOK.json; when a look is entered, its saved values go over what the look's extras just set. Stock is a look
+# that sets no keys: it is "everything any look sets". Every other key of StartBar's entry (pins, icon size) is global.
+
+# keys_of LOOK [NAME...]: the keys the look's extras (all, or only NAME...) set on this machine; {} when it cannot say
+# (not installed, an older look with no `keys`).
+keys_of() (
+  local out
+  # at its pin first: a look fetched before its extras said `keys` would not tell, and would leave with the old code
+  { load_look "$1" && source_ready && ensure_source; } 2>/dev/null || { echo '{}'; exit 0; }
+  shift
+  out=$(run_cmd .extras.command keys "$@" 2>/dev/null) || out=''
+  jq -c 'if type == "object" then . else {} end' <<<"${out:-null}" 2>/dev/null || echo '{}'
+)
+
+# effective_keys LOOK [NAME...]: the keys of every look together, minus the ones LOOK could set but whose extras are not on
+# (NAME... are the extras of LOOK that are). Stock sets none, so it gets them all. The values are samples, for their types.
+effective_keys() (
+  local look=$1 all='{}' l own_all='{}' own_on='{}'
+  shift
+  while read -r l; do all=$(jq -c --argjson k "$(keys_of "$l")" '. + $k' <<<"$all"); done < <(all_looks)
+  if [[ $look != stock ]]; then
+    own_all=$(keys_of "$look")
+    (($#)) && own_on=$(keys_of "$look" "$@")
+  fi
+  jq -c --argjson a "$own_all" --argjson o "$own_on" 'del(.[($a | keys) - ($o | keys) | .[]])' <<<"$all"
+)
+
+# The extras of a look that omalook turned on, one per line.
+managed_names() { state_get --arg l "$1" '.managed[$l] // [] | .[]'; }
+
+# shell_entry: StartBar's entry of shell.json as JSON; nothing (and a failure) when there is none to read.
+shell_entry() {
+  [[ -f $shell_json ]] || return 1
+  jq -ce --arg id "$startbar_id" '(.plugins // []) | if type == "array" then map(select(type == "object" and .id == $id)) | .[0] // empty else empty end' "$shell_json" 2>/dev/null
+}
+
+# shell_edit JQ-ARGS...: replaces shell.json (or what it links to) with the output of `jq ARGS... shell.json`, keeping its mode.
+shell_edit() {
+  local real tmp
+  real=$(readlink -f "$shell_json")
+  tmp=$(mktemp "$real.XXXXXX")
+  if jq "$@" "$real" >"$tmp" && jq -e . "$tmp" >/dev/null; then
+    chmod --reference="$real" "$tmp"
+    mv "$tmp" "$real"
+  else
+    rm -f "$tmp"
+    warn "could not edit $shell_json; left as it was."
+    return 1
+  fi
+}
+
+# memory_write LOOK JSON: replaces the snapshot atomically.
+memory_write() {
+  local tmp
+  mkdir -p "$memory_dir"
+  tmp=$(mktemp "$memory_dir/.snap.XXXXXX")
+  if jq -c . <<<"$2" >"$tmp"; then mv "$tmp" "$memory_dir/$1.json"; else rm -f "$tmp"; warn "could not save what is remembered for $1."; return 1; fi
+}
+
+# memory_load LOOK: its snapshot as JSON, {} when there is none or it cannot be used (said). Only entries shaped
+# {present, value} are kept.
+memory_load() {
+  local f=$memory_dir/$1.json
+  [[ -f $f ]] || { echo '{}'; return 0; }
+  if jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+    jq -c 'with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))' "$f"
+  else
+    warn "what is remembered for $1 ($f) cannot be read; ignoring it."
+    echo '{}'
+  fi
+}
+
+# describe_memory JSON: KEY=VALUE, comma separated (a removed key reads "unset")
+describe_memory() { jq -r 'to_entries | map("\(.key)=\(.value | if .present then (.value | if type == "string" then . else tojson end) else "unset" end)") | join(", ")' <<<"$1"; }
+
+# memory_save SLOT LOOK NAME...: before LOOK is left (SLOT is the file, LOOK's own name or the baseline). Its keys (those its
+# extras NAME... set; stock: all) are saved with their present values. Nothing to save (no such keys, no StartBar entry)
+# leaves what was saved before alone.
+memory_save() {
+  local slot=$1 look=$2 eff snap
+  shift 2
+  eff=$(effective_keys "$look" "$@")
+  [[ $eff != '{}' ]] || return 0
+  snap=$(shell_entry | jq -c --argjson k "$eff" '. as $e | reduce ($k | keys[]) as $key ({}; .[$key] = (if $e | has($key) then {present: true, value: $e[$key]} else {present: false} end))') || return 0
+  [[ -n $snap ]] || return 0
+  memory_write "$slot" "$snap"
+}
+
+# The baseline: StartBar's keys as they are the first time a look has been left, which is as the look before it found
+# them (its own extras put the earlier values back). A look that sets no keys (macOS, stock) that has no snapshot of its own
+# starts from it, so that a tweak made in another look never shows up in a look visited for the first time.
+memory_baseline() {
+  [[ -f $memory_dir/$baseline.json ]] || memory_save "$baseline" stock
+}
+
+# memory_apply LOOK NAME...: after LOOK is entered. Its saved values go over StartBar's entry, for the keys its extras NAME...
+# set now (stock: all) and of the type those keys have; the rest of the snapshot, and any key StartBar's entry lacks the
+# support for, is ignored.
+memory_apply() {
+  local look=$1 snap eff todo changed
+  shift
+  snap=$(memory_load "$look")
+  if [[ $snap == '{}' ]] && { [[ $look == stock ]] || [[ $(keys_of "$look") == '{}' ]]; }; then snap=$(memory_load "$baseline"); fi
+  [[ $snap != '{}' ]] || return 0
+  shell_entry >/dev/null || return 0
+  eff=$(effective_keys "$look" "$@")
+  todo=$(jq -c --argjson e "$eff" 'with_entries(select(.key as $k | $e | has($k)) | select(.value.present == false or (.value.value | type) == ($e[.key] | type)))' <<<"$snap")
+  [[ $todo != '{}' ]] || return 0
+  changed=$(shell_entry | jq -c --argjson o "$todo" '. as $e | $o | with_entries(select(.key as $k | .value as $v | if $v.present then ($e | has($k) | not) or $e[$k] != $v.value else ($e | has($k)) end))')
+  shell_edit --arg id "$startbar_id" --argjson o "$todo" '(.plugins | map(type == "object" and .id == $id) | index(true)) as $i
+    | .plugins[$i] |= (reduce ($o | keys[]) as $k (.; if $o[$k].present then .[$k] = $o[$k].value else del(.[$k]) end))' || return 0
+  [[ $changed == '{}' ]] || say "$look: your tweaks are back: $(describe_memory "$changed")"
+}
+
+# The memory file of omadows before omalook took over (omadows 52725eb): its tweaks are the windows snapshot, once; an older
+# file than a windows snapshot omalook already has is dropped. One-time migration, to remove when nobody has the file.
+memory_import_legacy() {
+  local snap
+  [[ -f $legacy_memory ]] || return 0
+  if [[ -f $memory_dir/windows.json ]]; then
+    rm -f "$legacy_memory"
+    say "dropped $legacy_memory: omalook keeps your windows tweaks itself."
+  else
+    snap=$(jq -c 'with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))' "$legacy_memory" 2>/dev/null) || snap=''
+    if [[ -n $snap && $snap != '{}' ]]; then
+      memory_write windows "$snap" || return 0
+      say "windows: took over what omadows remembered of your tweaks ($legacy_memory), which omalook keeps now."
+    else
+      warn "removed $legacy_memory: it was empty or could not be read."
+    fi
+    rm -f "$legacy_memory"
+  fi
+}
+
+# The look the desktop is in: what the last switch recorded; with no record, the look whose theme is active; else stock.
+current_look() {
+  local c
+  c=$(state_get '.current // ""')
+  [[ -n $c ]] || c=$(look_of_theme "$(active_theme)")
+  echo "${c:-stock}"
+}
+
+# Before a switch leaves the current look: save its tweaks, once per switch (a retried switch after a failure must not save
+# the values the half-done one put back).
+leave_look() {
+  local cur n names=()
+  cur=$(current_look)
+  [[ $(state_get '.snapped // ""') != "$cur" ]] || return 0
+  while read -r n; do [[ -n $n ]] && names+=("$n"); done < <(managed_names "$cur")
+  memory_save "$cur" "$cur" "${names[@]}" || true
+  state_update --arg l "$cur" '.snapped = $l'
+}
+
 # ---------------------------------------------------------------- asking
 confirm() { # confirm QUESTION RETRY-COMMAND: yes on y, exit 1 on anything else, exit 2 with no terminal
   local answer
@@ -403,7 +566,7 @@ adopt_ours() (
 )
 
 cmd_set() {
-  local arg_look='' look name mode theme want_list status_after retry
+  local arg_look='' look name mode theme want_list status_after retry was
   local -a want=()
   parse_opts "$@"
   look=$arg_look
@@ -450,7 +613,11 @@ cmd_set() {
 
   # Off first (every managed extra the new look does not want), then on.
   adopt_ours
+  was=$(current_look)
+  leave_look
   extras_off_managed "$look" "${want[@]}"
+  [[ $was == "$look" ]] || memory_baseline   # only once a look has really been left
+  memory_import_legacy
   local -A on_before=()
   local state_name state_value
   while read -r state_name state_value; do on_before[$state_name]=${state_value%% *}; done < <(extras_status)
@@ -471,7 +638,10 @@ cmd_set() {
       warn "extra $name is still off (see the message above)."
     fi
   done
-  state_update --arg l "$look" '.current = $l'
+  local -a managed=()
+  while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+  memory_apply "$look" "${managed[@]}"
+  state_update --arg l "$look" '.current = $l | .snapped = ""'
 
   say "switching to $theme"
   if ! omarchy theme set "$theme"; then
@@ -501,7 +671,11 @@ cmd_stock() {
     why="no earlier theme was recorded, so Omarchy's default theme"
   fi
   adopt_ours
+  leave_look
   extras_off_managed ""
+  memory_baseline
+  memory_import_legacy
+  memory_apply stock
   if [[ -n $prev ]]; then
     say "switching back to $prev ($why)"
     omarchy theme set "$prev" || die "omarchy theme set $prev failed. The extras are off; switch yourself, or run omalook set stock again."
@@ -511,6 +685,48 @@ cmd_stock() {
   rm -f "$state_file"
   rmdir "$state_dir" 2>/dev/null || true
   say "back to stock. The themes of every look stay installed."
+}
+
+# A name memory and forget accept: a known look, stock, or one that has a snapshot left.
+memory_name_ok() { [[ $1 != _* ]] && { [[ $1 == stock ]] || entry_file "$1" >/dev/null 2>&1 || [[ -f $memory_dir/$1.json ]]; }; }
+
+cmd_memory() {
+  local arg=${1:-} f name snap shown=0
+  memory_import_legacy
+  if [[ -n $arg ]]; then
+    memory_name_ok "$arg" || die "unknown look '$arg'. Known looks: $(known_looks), stock"
+    snap=$(memory_load "$arg")
+    if [[ $snap != '{}' ]]; then say "$arg: $(describe_memory "$snap")"; else say "$arg: nothing remembered"; fi
+    return 0
+  fi
+  for f in "$memory_dir"/*.json; do
+    [[ -f $f ]] || continue
+    name=$(basename "$f" .json)
+    [[ $name != "$baseline" ]] || continue
+    snap=$(memory_load "$name")
+    [[ $snap != '{}' ]] || continue
+    say "$name: $(describe_memory "$snap")"
+    shown=1
+  done
+  ((shown)) || say "nothing remembered"
+}
+
+cmd_forget() {
+  local arg=${1:-}
+  [[ -n $arg ]] || die "forget what? omalook forget LOOK|stock|all"
+  memory_import_legacy
+  if [[ $arg == all ]]; then
+    rm -rf "${memory_dir:?}"
+    say "forgot everything remembered."
+    return 0
+  fi
+  memory_name_ok "$arg" || die "unknown look '$arg'. Known looks: $(known_looks), stock"
+  if [[ -f $memory_dir/$arg.json ]]; then
+    rm -f "$memory_dir/$arg.json"
+    say "forgot what was remembered for $arg."
+  else
+    say "$arg: nothing was remembered."
+  fi
 }
 
 cmd_install() {
@@ -536,6 +752,7 @@ cmd_remove() {
     load_look "$arg_look"
   fi
   run_cmd .uninstall || die "the uninstaller of $arg_look failed; see above."
+  rm -f "$memory_dir/$arg_look.json"   # leaving a look for good: its tweaks go with it
   say "removed $arg_look. It stays registered: omalook install $arg_look puts it back."
 }
 
@@ -597,5 +814,7 @@ case ${1:-} in
   remove) shift; cmd_remove "$@" ;;
   add) shift; cmd_add "$@" ;;
   validate) shift; cmd_validate "$@" ;;
+  memory) shift; cmd_memory "$@" ;;
+  forget) shift; cmd_forget "$@" ;;
   *) usage ;;
 esac

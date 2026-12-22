@@ -22,7 +22,9 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
-| `omalook remove LOOK [--yes]` | Uninstall a look completely (through `stock` first when it is the current one). |
+| `omalook remove LOOK [--yes]` | Uninstall a look completely (through `stock` first when it is the current one). Its remembered tweaks go with it. |
+| `omalook memory [LOOK\|stock]` | The StartBar tweaks remembered for each look (below). |
+| `omalook forget LOOK\|stock\|all` | Drop them. |
 | `omalook add PATH\|GIT-URL [--commit SHA]` | Register a look from its `omalook.json`. |
 | `omalook validate PATH\|FILE` | Check a look's `omalook.json`. |
 
@@ -64,12 +66,61 @@ known out of the box (`looks/`); `omalook add` registers more.
      turn it off.
 
    One that fails to turn on is reported and the rest go on.
-6. `omarchy theme set` with the look's dark or light theme: `--mode`, else the mode of the current theme.
+6. **Your tweaks** of StartBar's settings are saved before the old look's extras go off and put back after the new look's
+   extras are on (below).
+7. `omarchy theme set` with the look's dark or light theme: `--mode`, else the mode of the current theme.
 
 `stock` turns the extras it manages off first, then sets your earlier theme and says which and why
 (`switching back to retro-82 (…)`), then forgets the state. If setting the theme fails the state stays, so
 `omalook set stock` can be run again. With no state at all (an older omalook forgot it) but a look's theme active,
 `stock` works the earlier theme out the same way. A second `stock` finds nothing to do.
+
+## Your tweaks are remembered per look
+
+A tweak you make in one look stays in that look: move the taskbar icons to the left in the Windows look, to the right in
+the macOS look, and to the top in stock, and `omalook set windows`, `macos` and `stock` each bring back their own.
+
+**What counts.** The StartBar keys that a look's extras set (the taskbar preset of omadows: `alignment`, `position`,
+`autoHide`, `showClock`, `groupWindows`, `snapLayouts`, `startHoverOpen`, `opacity` and the keys of StartBar's newer
+features). Each look names them with `extras keys [NAME...]` (below). Everything else in StartBar's entry of
+`~/.config/omarchy/shell.json` (pins, icon size, recent apps, other plugins' entries) is **global**: the same in every
+look, never saved, never touched.
+
+**What happens at `omalook set TARGET`**, from the look you are in (stock is the look you are in when omalook has switched
+nothing):
+
+1. *Before leaving*, the current values of those keys (and whether each is present) are saved for the look you are in, to
+   `~/.local/state/omalook/looks/LOOK.json`. A key that its extras do not set on this machine (an older StartBar lacks the
+   feature), or whose extra is not on, is not saved.
+2. The look is left as before: its extras go off and your earlier values come back.
+3. TARGET is entered as before: its extras go on (the preset is written).
+4. *After entering*, what was saved for TARGET goes over it, for the keys TARGET's extras set now and of the type the key
+   has (`omalook: windows: your tweaks are back: alignment=right`). A corrupt file, a key unknown to the look or of another
+   type, and a StartBar entry that is missing are ignored with a message; nothing is fatal.
+
+**First visit.** No snapshot yet: the Windows look gets its plain preset; macOS and stock get the baseline, the StartBar
+as it was when omalook first left a look (once Windows had put your values back), so a tweak made in one look does not
+show up in a look you have never been in. `omalook memory` lists what is saved; `omalook forget windows` (or `macos`,
+`stock`, `all`) drops it. Forgetting the look you are in changes nothing until you leave it, because leaving saves again:
+switch away, forget, switch back.
+
+**Set to the same look** saves and puts back the same values: your tweaks stay. A switch that fails half way (the theme
+cannot be set) does not save twice: the retry keeps the first snapshot.
+
+**Leaving for good.** `omalook remove LOOK` forgets that look's tweaks (reinstalling starts from the plain preset);
+`omalook set stock` forgets nothing, stock is a look like the others. Uninstalling a look by hand with its own
+`uninstall.sh` leaves its snapshot (`omalook forget LOOK`).
+
+**Limits.**
+- Only StartBar's entry and only the keys the looks declare. The look's own values that the extras record (the workspace
+  layout, GTK theme, ...) are not tweaks and keep their own undo.
+- The wallpaper is not omalook's: Omarchy remembers it per theme (`~/.local/state/omarchy/theme-backgrounds`), and each look
+  has its own themes. The accent is per theme as well (omadows `./accent` keeps its record).
+- A key that StartBar does not support on this machine is neither saved nor put back; its old value waits.
+- Switching by hand (`omarchy theme set`, the look's own `install.sh` or `extras`) is not seen: omalook saves what is in
+  StartBar when it next leaves the look it believes you are in.
+- omadows used to keep this for the Windows look alone (`taskbar-memory.json`); omalook imports that file once as the
+  Windows look's tweaks and deletes it.
 
 ## A look: `omalook.json`
 
@@ -95,11 +146,15 @@ one) and is registered by `omalook add`.
 ```
 
 (The comments above are explanation; the file is plain JSON.) The commands are relative to the repo, run from its
-folder. The extras command answers two things beyond `on` and `off NAME...`:
+folder. The extras command answers three things beyond `on` and `off NAME...`:
 
 - `status`: one line per extra, `NAME off`, `NAME on ours` (on, and the look holds a record of your earlier value) or
   `NAME on` (on, with no such record: not the look's). A look that never says `ours` has every extra that is on
   counted as yours.
+- `keys [NAME...]`: the StartBar keys the named extras (all, with no name) set on this machine, as one JSON object
+  `{KEY: value}` (`{}` when they set none; a look that has no such command is taken as setting none). omalook uses the key
+  names and the value types to remember your tweaks per look (above), and a look needs nothing else to take part. Which
+  keys depends on the machine (a StartBar that lacks a feature does not set its key).
 - `previous-theme`: the one theme the look's installer recorded as the one to go back to (nothing if none). Used to
   find your own theme when a look's theme is active at the first switch. A look is code that runs as you: add only sources you trust. The prompt shows the source and commit first.
 
@@ -117,6 +172,7 @@ development, with no clone and no pin.
 | `~/.local/share/omalook/looks/NAME` | the clone of a git look, at its pinned commit |
 | `~/.local/share/omalook/registry/NAME.json` | looks you added |
 | `~/.local/state/omalook/state.json` | your earlier theme, the current look, the extras omalook turned on |
+| `~/.local/state/omalook/looks/LOOK.json` | your remembered StartBar tweaks of each look (and `_baseline.json`, the first-visit baseline) |
 
 Nothing else of yours is touched except through a look's own installer and extras.
 
@@ -127,10 +183,12 @@ pinned commit when those sit in `~/github`), and `tests/omalook.sh`: fake looks,
 prompts answered through a real pty. It covers set on an installed look, on a missing look answering n and y, `--yes`,
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
 failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
-look that records nothing), looks' own extras adopted, `install.sh`. `tests/owner-situation.sh` replays the
+look that records nothing), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
+kept through rotations, first visits, a failed switch retried, forget, remove, corrupt and wrong-typed snapshots, unsupported
+keys, a pin changed in one look being global, omadows' old `taskbar-memory.json` imported once. `tests/owner-situation.sh` replays the
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its
 own installers, `add`, `set windows`, `set macos`, `set windows`, `set stock` ends on the original theme with every
-value back, a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.
+value back (a tweak in each look kept for it), a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.
 It never touches your home and never runs `omarchy theme set` for real.
 
 ## Licence

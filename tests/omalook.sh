@@ -293,6 +293,196 @@ om set one >/dev/null 2>&1
 om set stock >/dev/null 2>&1
 [[ $(extras_on one) == "beta " ]] || fail "legacy: stock turned off an extra with no record: '$(extras_on one)'"
 
+# ---- your tweaks, per look: one is the Windows look (its extra alpha sets StartBar keys), two the macOS look (sets none), and
+# stock. A tweak made in a look comes back in that look and in no other; pins and the like are global.
+sb=io.github.bmaltais.startbar
+sbget() { jq -c --arg id "$sb" --arg k "$1" '.plugins[] | select(.id == $id) | if has($k) then .[$k] else "unset" end' "$home/.config/omarchy/shell.json"; }
+sbset() { jq --arg id "$sb" --arg k "$1" --argjson v "$2" '(.plugins[] | select(.id == $id))[$k] = $v' "$home/.config/omarchy/shell.json" >"$home/shell.new" && mv "$home/shell.new" "$home/.config/omarchy/shell.json"; }
+sbdel() { jq --arg id "$sb" --arg k "$1" '(.plugins[] | select(.id == $id)) |= del(.[$k])' "$home/.config/omarchy/shell.json" >"$home/shell.new" && mv "$home/shell.new" "$home/.config/omarchy/shell.json"; }
+sbis() { [[ $(sbget alignment)/$(sbget opacity) == "$1/$2" ]]; } # sbis '"left"' 1
+mem_home() { # mem_home NAME [THEME]: both looks installed, StartBar with its own settings, one's alpha sets alignment, opacity, showTray
+  new_home "$1" ${2:+"$2"}
+  run "$scratch/repos/one/install.sh" --files-only
+  run "$scratch/repos/two/install.sh" --files-only
+  echo '{"plugins":[{"id":"io.github.bmaltais.other","alignment":"x"},{"id":"io.github.bmaltais.startbar","alignment":"left","opacity":1,"pins":["edge"]}]}' >"$home/.config/omarchy/shell.json"
+  mkdir -p "$home/fake"
+  echo '{"alpha":{"alignment":"center","opacity":0.85,"showTray":true}}' >"$home/fake/one-keys.json"
+}
+memfile() { echo "$home/.local/state/omalook/looks/$1.json"; }
+
+# the plain preset on the first visit; windows -> stock -> windows keeps the tweak, the pins stay global
+mem_home m1
+om set one >"$scratch/out" 2>&1 || fail "memory: set one failed"
+sbis '"center"' 0.85 && [[ $(sbget showTray) == true ]] || fail "memory: first visit is not the plain preset: $(sbget alignment) $(sbget opacity)"
+grep -q 'tweaks are back' "$scratch/out" && fail "memory: first visit said tweaks are back"
+sbset alignment '"right"'; sbset opacity 0.6; sbset pins '["x"]'
+om set stock >"$scratch/out" 2>&1 || fail "memory: set stock failed"
+sbis '"left"' 1 && [[ $(sbget showTray) == '"unset"' && $(sbget pins) == '["x"]' ]] || fail "memory: stock does not have its own StartBar: $(sbget alignment) $(sbget opacity) $(sbget showTray)"
+[[ $(jq -c 'keys' "$(memfile one)") == '["alignment","opacity","showTray"]' ]] || fail "memory: the snapshot has other keys than the look's: $(cat "$(memfile one)")"
+[[ $(jq -c '.alignment' "$(memfile one)") == '{"present":true,"value":"right"}' ]] || fail "memory: wrong snapshot: $(cat "$(memfile one)")"
+om set one >"$scratch/out" 2>&1 || fail "memory: set one (2) failed"
+sbis '"right"' 0.6 && [[ $(sbget showTray) == true && $(sbget pins) == '["x"]' ]] || fail "memory: windows lost its tweak: $(sbget alignment) $(sbget opacity)"
+grep -q 'one: your tweaks are back: alignment=right, opacity=0.6' "$scratch/out" || fail "memory: no line says what is back: $(cat "$scratch/out")"
+[[ -z $(find "$home/.local/state/omalook" "$home/.config/omarchy" -name '.snap.*' -o -name 'shell.json.*') ]] || fail "memory: left a temporary file"
+[[ $(st '.snapped') == '""' ]] || fail "memory: the in-flight mark stayed: $(cat "$state")"
+# set to the same look: the tweak stays, the snapshot is the same
+cp "$(memfile one)" "$scratch/snap"
+om set one >/dev/null 2>&1 || fail "memory: set one again failed"
+sbis '"right"' 0.6 || fail "memory: set to the same look lost the tweak"
+om set one >/dev/null 2>&1
+[[ $(jq -cS . "$(memfile one)") == "$(jq -cS . "$scratch/snap")" || $(jq -c '.alignment' "$(memfile one)") == '{"present":true,"value":"right"}' ]] || fail "memory: the same look changed the snapshot"
+# a key deleted in the look is a tweak too
+sbdel opacity
+om set stock >/dev/null 2>&1; om set one >/dev/null 2>&1
+[[ $(sbget opacity) == '"unset"' && $(sbget alignment) == '"right"' ]] || fail "memory: a deleted key came back: $(sbget opacity)"
+om memory >"$scratch/out" 2>&1
+for want in '^omalook: one: .*alignment=right' 'opacity=unset' '^omalook: stock: '; do grep -q "$want" "$scratch/out" || fail "memory: omalook memory does not list '$want': $(cat "$scratch/out")"; done
+om memory one 2>&1 | grep -q 'alignment=right' || fail "memory: omalook memory one"
+om memory nope >/dev/null 2>&1 && fail "memory: an unknown look was accepted"
+
+# windows, macOS and stock each keep their own, through a rotation; pins are global
+mem_home m2
+om set one >/dev/null 2>&1
+sbset alignment '"w-right"'
+om set two --yes >"$scratch/out" 2>&1 || fail "rotation: set two failed"
+sbis '"left"' 1 || fail "rotation: macOS first visit is not the plain StartBar: $(sbget alignment)/$(sbget opacity)"
+grep -q 'tweaks are back' "$scratch/out" && fail "rotation: macOS first visit said tweaks are back"
+sbset alignment '"m-middle"'; sbset opacity 0.3; sbset pins '["from-macos"]'
+om set stock >/dev/null 2>&1 || fail "rotation: stock failed"
+sbis '"left"' 1 || fail "rotation: stock got macOS's tweak: $(sbget alignment)/$(sbget opacity)"
+sbset alignment '"s-top"'
+om set one >/dev/null 2>&1 || fail "rotation: set one (2) failed"
+[[ $(sbget alignment) == '"w-right"' && $(sbget opacity) == 0.85 ]] || fail "rotation: windows is not its own: $(sbget alignment)/$(sbget opacity)"
+om set two >/dev/null 2>&1
+[[ $(sbget alignment) == '"m-middle"' && $(sbget opacity) == 0.3 ]] || fail "rotation: macOS is not its own: $(sbget alignment)/$(sbget opacity)"
+om set stock >/dev/null 2>&1
+[[ $(sbget alignment) == '"s-top"' && $(sbget opacity) == 1 ]] || fail "rotation: stock is not its own: $(sbget alignment)/$(sbget opacity)"
+om set one >/dev/null 2>&1; om set two >/dev/null 2>&1; om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"w-right"' && $(sbget pins) == '["from-macos"]' ]] || fail "rotation: second turn: $(sbget alignment), pins $(sbget pins)"
+[[ $(jq -c 'has("pins")' "$(memfile one)" "$(memfile two)" "$(memfile stock)" | sort -u) == false ]] || fail "rotation: pins went into a snapshot"
+[[ $(jq -r '.other' <<<"$(jq -c '.plugins[0]' "$home/.config/omarchy/shell.json" | jq -c '{other: .alignment}')") == x ]] || fail "rotation: touched another plugin's entry"
+# stock: a tweak made in stock before any look was ever used is stock's from the first switch
+mem_home m3
+sbset alignment '"stock-own"'
+om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"center"' ]] || fail "stock first: the preset was not applied"
+om set stock >/dev/null 2>&1
+[[ $(sbget alignment) == '"stock-own"' ]] || fail "stock first: stock lost its own tweak: $(sbget alignment)"
+
+# the desktop is in the Windows look from before omalook: a tweak made in macOS never shows up in stock's first visit (its baseline
+# is what the first look found, once Windows has put it back)
+mem_home m3b one
+run bash -c "cd '$scratch/repos/one' && ./extras on alpha"
+sbset alignment '"w"'
+om set two >/dev/null 2>&1 || fail "baseline: set two failed"
+sbis '"left"' 1 || fail "baseline: macOS first visit is not the original StartBar: $(sbget alignment)/$(sbget opacity)"
+sbset alignment '"m"'
+om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"w"' ]] || fail "baseline: windows did not get its own tweak back: $(sbget alignment)"
+om set stock >/dev/null 2>&1
+sbis '"left"' 1 || fail "baseline: stock's first visit carries macOS's tweak: $(sbget alignment)/$(sbget opacity)"
+om memory 2>&1 | grep -q '_baseline' && fail "baseline: shown by omalook memory"
+om memory _baseline >/dev/null 2>&1 && fail "baseline: accepted as a look name"
+om set two >/dev/null 2>&1
+[[ $(sbget alignment) == '"m"' ]] || fail "baseline: macOS lost its tweak: $(sbget alignment)"
+
+# a failed stock keeps the snapshot of the look it was leaving; the retry does not replace it with the put-back values
+mem_home m4
+om set one >/dev/null 2>&1
+sbset alignment '"kept"'
+run FAIL_THEME=1 "$root/omalook" set stock >/dev/null 2>&1 && fail "memory: stock succeeded although the theme failed"
+om set stock >/dev/null 2>&1 || fail "memory: stock retry failed"
+om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"kept"' ]] || fail "memory: the snapshot was lost by the failed stock: $(sbget alignment)"
+
+# forget: one look, then everything; a look with extras that set no keys leaves its snapshot alone
+mem_home m5
+om set one >/dev/null 2>&1; sbset alignment '"r"'
+om set one --extras none >/dev/null 2>&1
+sbis '"left"' 1 || fail "gating: with the extra off, the look's keys were written: $(sbget alignment)"
+om set stock >/dev/null 2>&1
+om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"r"' ]] || fail "gating: a visit with the extra off lost the snapshot: $(sbget alignment)"
+om set stock >/dev/null 2>&1
+om forget one >"$scratch/out" 2>&1 || fail "forget one failed"
+[[ ! -e $(memfile one) && -e $(memfile stock) ]] || fail "forget one: files are $(ls "$home/.local/state/omalook/looks")"
+om set one >/dev/null 2>&1
+[[ $(sbget alignment) == '"center"' ]] || fail "forget: the forgotten tweak came back"
+om set stock >/dev/null 2>&1
+om forget one >/dev/null 2>&1
+om forget one 2>&1 | grep -q 'nothing was remembered' || fail "forget twice: no message"
+om forget >/dev/null 2>&1 && fail "forget with no look was accepted"
+om forget nope >/dev/null 2>&1 && fail "forget of an unknown look was accepted"
+om forget all >/dev/null 2>&1 || fail "forget all failed"
+[[ ! -e $home/.local/state/omalook/looks ]] || fail "forget all left the folder"
+om memory 2>&1 | grep -q 'nothing remembered' || fail "memory after forget all: not empty"
+# removing a look forgets its tweaks, stock's stay
+mem_home m6
+om set one >/dev/null 2>&1; sbset alignment '"gone"'
+om set stock >/dev/null 2>&1
+om remove one --yes >/dev/null 2>&1 || fail "remove failed"
+[[ ! -e $(memfile one) && -e $(memfile stock) ]] || fail "remove: files are $(ls "$home/.local/state/omalook/looks")"
+
+# a corrupt, odd or missing snapshot is ignored with a message; a key StartBar does not support is neither set nor overlaid
+mem_home m7
+om set one >/dev/null 2>&1; om set stock >/dev/null 2>&1
+mkdir -p "$(dirname "$(memfile one)")"; echo 'not json {' >"$(memfile one)"
+om set one >"$scratch/out" 2>&1 || fail "corrupt: set failed"
+grep -q 'cannot be read' "$scratch/out" || fail "corrupt: no message"
+sbis '"center"' 0.85 || fail "corrupt: the preset was not applied"
+om set stock >/dev/null 2>&1
+[[ $(jq -c .alignment "$(memfile one)") == '{"present":true,"value":"center"}' ]] || fail "corrupt: the next leave did not replace it with a good one"
+echo '{"alignment":{"present":true,"value":5},"bogus":{"present":true,"value":1},"opacity":{"present":true,"value":0.7},"showTray":"yes"}' >"$(memfile one)"
+om set one >/dev/null 2>&1 || fail "odd: set failed"
+[[ $(sbget alignment) == '"center"' && $(sbget opacity) == 0.7 && $(sbget bogus) == '"unset"' && $(sbget showTray) == true ]] || fail "odd: wrong-typed, unknown or malformed entries were not ignored: $(sbget alignment) $(sbget opacity) $(sbget bogus) $(sbget showTray)"
+om set stock >/dev/null 2>&1
+rm -f "$(memfile stock)"; rm -f "$(memfile one)"
+echo showTray >"$home/fake/one-unsupported"                    # an older StartBar: the key is not the preset's
+om set one >/dev/null 2>&1
+[[ $(sbget showTray) == '"unset"' ]] || fail "support: an unsupported key was set"
+sbset showTray false
+om set stock >/dev/null 2>&1
+[[ $(jq -c 'has("showTray")' "$(memfile one)") == false ]] || fail "support: an unsupported key was saved"
+rm -f "$home/fake/one-unsupported"                             # StartBar is updated: the new key follows the preset
+om set one >/dev/null 2>&1
+[[ $(sbget showTray) == true ]] || fail "support: the new key did not follow the preset (an old absence was overlaid)"
+om set stock >/dev/null 2>&1
+sbdel showTray
+echo '{"showTray":{"present":true,"value":false},"alignment":{"present":true,"value":"x"}}' >"$(memfile one)"
+echo showTray >"$home/fake/one-unsupported"
+om set one >/dev/null 2>&1
+[[ $(sbget showTray) == '"unset"' && $(sbget alignment) == '"x"' ]] || fail "support: a remembered value of an unsupported key was written: $(sbget showTray)"
+# no StartBar entry, or no shell.json: nothing to do, nothing lost
+om set stock >/dev/null 2>&1; rm -f "$home/fake/one-unsupported"
+rm -f "$home/.config/omarchy/shell.json"
+om set one >"$scratch/out" 2>&1 || fail "no shell.json: set failed"
+[[ ! -e $home/.config/omarchy/shell.json ]] || fail "no shell.json: created the file"
+om set stock >/dev/null 2>&1
+[[ $(jq -c .alignment "$(memfile one)") == '{"present":true,"value":"x"}' ]] || fail "no shell.json: lost the snapshot: $(cat "$(memfile one)")"
+
+# the memory file omadows kept before omalook took it over is the windows snapshot, once, then it is gone
+mk_look windows
+mkdir -p "$scratch/builtin-win" && mv "$scratch/builtin/windows.json" "$scratch/builtin-win/"
+mem_home m8
+run "$scratch/repos/windows/install.sh" --files-only
+echo '{"alpha":{"alignment":"center","opacity":0.85}}' >"$home/fake/windows-keys.json"
+mkdir -p "$home/.local/state/omadows"
+echo '{"alignment":{"present":true,"value":"legacy"}}' >"$home/.local/state/omadows/taskbar-memory.json"
+builtin=$scratch/builtin-win om set windows --yes >"$scratch/out" 2>&1 || fail "migration: set failed"
+[[ ! -e $home/.local/state/omadows/taskbar-memory.json ]] || fail "migration: the old file stayed"
+[[ $(sbget alignment) == '"legacy"' && $(sbget opacity) == 0.85 ]] || fail "migration: the old tweak did not come back: $(sbget alignment)/$(sbget opacity)"
+grep -q 'took over what omadows remembered' "$scratch/out" || fail "migration: not said"
+# an old file next to a snapshot omalook already has is dropped, the snapshot wins
+sbset alignment '"new"'
+echo '{"alignment":{"present":true,"value":"stale"}}' >"$home/.local/state/omadows/taskbar-memory.json"
+builtin=$scratch/builtin-win om set stock >/dev/null 2>&1
+builtin=$scratch/builtin-win om set windows >/dev/null 2>&1
+[[ ! -e $home/.local/state/omadows/taskbar-memory.json && $(sbget alignment) == '"new"' ]] || fail "migration: a stale file won over the snapshot: $(sbget alignment)"
+echo 'junk' >"$home/.local/state/omadows/taskbar-memory.json"
+builtin=$scratch/builtin-win om memory >"$scratch/out" 2>&1
+[[ ! -e $home/.local/state/omadows/taskbar-memory.json ]] || fail "migration: a junk file stayed"
+rm -rf "$scratch/repos/windows"
+
 # ---- install.sh: a link in ~/.local/bin, refused over somebody else's file, removed only when ours
 new_home inst
 run "$root/install.sh" >"$scratch/out" 2>&1 || { fail "install.sh failed"; cat "$scratch/out"; }

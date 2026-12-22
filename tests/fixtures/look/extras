@@ -3,21 +3,46 @@
 # succeed without turning on (like a taskbar with no StartBar entry). An extra turned on by `on` holds a record ("ours"):
 # one that is just a file made by hand (the owner's own) is reported as plain "on". previous-theme prints
 # $HOME/fake/@NAME@-previous-theme, when there is one.
+# StartBar keys: $HOME/fake/@NAME@-keys.json, {"EXTRA": {"KEY": value}}, is what each extra sets in StartBar's entry of shell.json
+# (the earlier values are recorded when it goes on, and put back when it goes off); `keys [NAME...]` prints them, minus the keys
+# listed in $HOME/fake/@NAME@-unsupported (an older StartBar). Without that file the look sets no keys.
 set -eu
 dir=$HOME/fake/@NAME@
 mkdir -p "$dir"
+cfg=$HOME/.config/omarchy/shell.json
+sbid=io.github.bmaltais.startbar
+preset() { # preset EXTRA: the keys it sets on this machine, as JSON
+  local unsupported
+  [[ -f $HOME/fake/@NAME@-keys.json ]] || { echo '{}'; return 0; }
+  unsupported=$(cat "$HOME/fake/@NAME@-unsupported" 2>/dev/null || true)
+  jq -c --arg n "$1" --arg u "$unsupported" '(.[$n] // {}) | del(.[($u | split("\n"))[]])' "$HOME/fake/@NAME@-keys.json"
+}
+keys_set() { # keys_set EXTRA: its keys into the entry, the entry's earlier values recorded once
+  local p
+  p=$(preset "$1")
+  [[ $p != '{}' && -f $cfg ]] || return 0
+  [[ -f $dir/$1.orig ]] || jq -c --arg id "$sbid" --argjson p "$p" '(.plugins[] | select(.id == $id)) as $e | reduce ($p | keys[]) as $k ({}; .[$k] = (if $e | has($k) then {present: true, value: $e[$k]} else {present: false} end))' "$cfg" >"$dir/$1.orig"
+  jq --arg id "$sbid" --argjson p "$p" '(.plugins[] | select(.id == $id)) += $p' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+}
+keys_back() { # keys_back EXTRA
+  [[ -f $dir/$1.orig && -f $cfg ]] || return 0
+  jq --arg id "$sbid" --slurpfile o "$dir/$1.orig" '(.plugins[] | select(.id == $id)) |= (reduce ($o[0] | keys[]) as $k (.; if $o[0][$k].present then .[$k] = $o[0][$k].value else del(.[$k]) end))' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+  rm -f "$dir/$1.orig"
+}
 action=${1:-}
 shift
 case $action in
   on) for n in "$@"; do
         [[ ${FAKE_FAIL:-} == "$n" ]] && exit 1
-        [[ ${FAKE_STUCK:-} == "$n" ]] || echo ours >"$dir/$n"
+        [[ ${FAKE_STUCK:-} == "$n" ]] || { echo ours >"$dir/$n"; keys_set "$n"; }
         echo "@NAME@ on $n" >>"$HOME/calls"
       done ;;
-  off) for n in "$@"; do rm -f "$dir/$n"; echo "@NAME@ off $n" >>"$HOME/calls"; done ;;
+  off) for n in "$@"; do keys_back "$n"; rm -f "$dir/$n"; echo "@NAME@ off $n" >>"$HOME/calls"; done ;;
   status) for n in alpha beta gamma; do
         if [[ ! -f $dir/$n ]]; then echo "$n off"; elif grep -qx ours "$dir/$n"; then echo "$n on ours"; else echo "$n on"; fi
       done ;;
+  keys) if (($# == 0)); then set -- alpha beta gamma; fi
+        for n in "$@"; do preset "$n"; done | jq -sc 'add // {}' ;;
   previous-theme) cat "$HOME/fake/@NAME@-previous-theme" 2>/dev/null || true ;;
   *) exit 2 ;;
 esac
