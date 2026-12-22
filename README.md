@@ -47,7 +47,7 @@ known out of the box (`looks/`); `omalook add` registers more.
    is 2 and the exact command to run is printed (`omalook set windows --yes`). Installing is running the look's
    own `install.sh --files-only`, the same installer you would run by hand; omalook has no install logic of its own.
    A look from a git URL is cloned to `~/.local/share/omalook/looks/NAME` at its pinned commit, and the commit is
-   checked after checkout. If the clone fails (offline, a private repo you are not signed in for: `gh auth login &&
+   checked after checkout. If the clone fails (offline, or a look that lives in a private repo you are not signed in for: `gh auth login &&
    gh auth setup-git`) nothing is changed and it says so.
 4. **Your earlier theme is recorded once**, at the first switch (`~/.local/state/omalook/state.json`), and announced:
    `your earlier theme: retro-82 (…)`. A second switch never records a look's own theme as the original. When the
