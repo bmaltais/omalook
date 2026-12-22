@@ -79,7 +79,8 @@ run() { env -i PATH="$b:/usr/bin" HOME="$home" LANG=C.UTF-8 DBUS_SESSION_BUS_ADD
 om() { run "$root/omalook" "$@"; }
 active() { cat "$home/.local/state/omarchy/current/theme.name"; }
 layout() { cat "$home/layout"; }
-extras() { run bash -c "cd '$1' && ./extras status" | tr '\n' ' '; }
+# only the extras this replay is about: a look's newer opt-in extras (omadows' redress hook) are not its business
+extras() { run bash -c "cd '$1' && ./extras status" | grep -E '^(appearance|floating|taskview|taskbar|topbar|switcher|sounds|panel) ' | tr '\n' ' '; }
 sb() { jq -c '.plugins[] | select(.id == "io.github.bmaltais.startbar") | [.alignment, .opacity, .position]' "$home/.config/omarchy/shell.json"; }
 
 # ---- before omalook: the desktop the owner had (floating layout was the original; omatosh then omadows installed by hand)

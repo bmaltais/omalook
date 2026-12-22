@@ -1,0 +1,7 @@
+#!/bin/bash
+# fake @NAME@ look dress and accent: appends "KIND:@NAME@:ARGC" and one `printf %q` line per argument to $HOME/dresscalls, and prints where it ran;
+# FAKE_DRESS_EXIT is its exit status
+set -u
+{ echo "$(basename "$0"):@NAME@:$#"; printf '%q\n' "$@"; } >>"$HOME/dresscalls"
+echo "@NAME@ $(basename "$0") ran in $(basename "$PWD")"
+exit "${FAKE_DRESS_EXIT:-0}"

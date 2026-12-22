@@ -9,6 +9,8 @@
 #   omalook validate PATH|FILE            check a look's omalook.json
 #   omalook memory [LOOK|stock]           what is remembered of your StartBar tweaks, per look
 #   omalook forget LOOK|stock|all         drop it
+#   omalook dress THEME|--install URL|--list|--remove THEME ...   dress an Omarchy theme in the current look (--look NAME)
+#   omalook accent COLOR|--from-wallpaper|--reset|--status ...    the look's accent colour (--look NAME)
 # Options of set: --yes (install a missing look without asking), --mode dark|light, --extras LIST|all|none.
 # A look is a repo with an omalook.json (README.md says what is in it). omalook never reimplements an installer: it
 # runs the look's own install.sh and extras script. Needs bash, jq, git; no daemon, no root.
@@ -36,8 +38,9 @@ die() { echo "omalook: $*" >&2; exit 1; }
 say() { echo "omalook: $*"; }
 warn() { echo "omalook: $*" >&2; }
 
+help_text() { sed -n '2,15p' "$self" | sed 's/^# \{0,1\}//'; }
 usage() {
-  sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//' >&2
+  help_text >&2
   exit 1
 }
 
@@ -66,6 +69,12 @@ manifest_problems='
         or (.extras.available | any((.name | okname | not) or (.description | type) != "string" or (.default | type) != "boolean"))
         or ((.extras.available | map(.name) | unique | length) != (.extras.available | length))
      then "extras.available must be a list of {name, description, default} with unique names" else empty end),
+    (if has("dress") | not then empty
+     elif (.dress | type) != "object" then "dress must be an object like {\"command\": [\"./dress\"]}"
+     elif (.dress.command | okcmd) | not then "dress.command must be a command like [\"./dress\"]"
+     elif (.dress | has("accentCommand")) and ((.dress.accentCommand | okcmd) | not) then "dress.accentCommand must be a command like [\"./accent\"]"
+     elif ((.dress | keys) - ["command", "accentCommand"] | length) > 0 then "dress takes only command and accentCommand"
+     else empty end),
     (if (.source.git // "x" | type) != "string" then "source.git must be text" else empty end)
   ] | .[]'
 
@@ -191,7 +200,7 @@ foreign_theme() {
 }
 
 # run_in_look NAME-OF-JQ-COMMAND ARGS...: the look's own script, from its folder
-run_cmd() { # run_cmd JQ-PATH ARG...: JQ-PATH is install, uninstall or extras.command
+run_cmd() { # run_cmd JQ-PATH ARG...: JQ-PATH is install, uninstall, extras.command, dress.command or dress.accentCommand
   local -a cmd
   mapfile -t cmd < <(jq -r "$1[]" <<<"$M")
   shift
@@ -842,7 +851,42 @@ cmd_add() {
   say "added $name from $arg @ ${commit:0:12}. Install it with: omalook install $name"
 }
 
+# dress_cmd KIND ARG...: run the look's dress (KIND dress) or accent (KIND accent) command with ARG... as its argv, from its
+# source folder. The look is --look NAME (taken out of ARG..., wherever it stands) or the current look. Everything else goes to
+# the look's own parser untouched (no shell, no eval), and its exit status is ours.
+dress_cmd() {
+  local kind=$1 key look='' sub prog rest=()
+  shift
+  while (($#)); do
+    if [[ $1 == --look ]]; then
+      [[ -n ${2:-} ]] || die "--look needs a look name."
+      look=$2
+      shift 2
+    else
+      rest+=("$1")
+      shift
+    fi
+  done
+  if [[ $kind == dress ]]; then key=.dress.command sub='dress themes'; else key=.dress.accentCommand sub='set an accent'; fi
+  if ((${#rest[@]} == 0)); then
+    if [[ $kind == dress ]]; then die "omalook dress needs a THEME, or --install URL, --list, --remove THEME, --refresh-modules."
+    else die "omalook accent needs a colour like '#e81123', or --from-wallpaper, --reset, --status."; fi
+  fi
+  [[ -n $look ]] || look=$(current_look)
+  [[ $look != stock ]] || die "the current look is stock, which has no theme dressing. Name a look: omalook $kind ... --look NAME"
+  load_look "$look" || die "unknown look '$look'. Known looks: $(known_looks)"
+  jq -e "$key | type == \"array\"" <<<"$M" >/dev/null 2>&1 || die "the $look look cannot $sub yet (its omalook.json has no $key)."
+  source_ready || die "$look is not installed here and has no source folder. Install it first: omalook install $look"
+  ensure_source
+  prog=$(jq -r "${key}[0]" <<<"$M")
+  [[ -x $L_path/$prog ]] || die "$look: $prog is not in $L_path ($(source_label)); the pinned version of $look does not have it yet."
+  run_cmd "$key" "${rest[@]}"
+}
+
 case ${1:-} in
+  help|-h|--help) help_text ;;
+  dress) shift; dress_cmd dress "$@" ;;
+  accent) shift; dress_cmd accent "$@" ;;
   list) cmd_list ;;
   status) cmd_status ;;
   set) shift; cmd_set "$@" ;;

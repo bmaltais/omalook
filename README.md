@@ -28,6 +28,8 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook remove LOOK [--yes]` | Uninstall a look completely (through `stock` first when it is the current one). Its remembered tweaks go with it. |
 | `omalook memory [LOOK\|stock]` | The StartBar tweaks remembered for each look (below). |
 | `omalook forget LOOK\|stock\|all` | Drop them. |
+| `omalook dress THEME [--light\|--dark] [--accent X]`, `omalook dress --install URL [--no-switch]`, `--list`, `--remove THEME`, `--refresh-modules` | Dress an Omarchy theme in the current look, or install a theme and dress it (below). |
+| `omalook accent COLOR\|--from-wallpaper\|--reset\|--status` | The look's accent colour (below). |
 | `omalook add PATH\|GIT-URL [--commit SHA]` | Register a look from its `omalook.json`. |
 | `omalook validate PATH\|FILE` | Check a look's `omalook.json`. |
 
@@ -84,7 +86,8 @@ known out of the box (`looks/`); `omalook add` registers more.
 
 A look can write a *dressed theme*: a user theme folder in `~/.config/omarchy/themes` (for the Windows look,
 `windows-<theme>`, rendered from one of your Omarchy themes) that holds the look's marker file and a `.dressed` JSON file
-`{"look": "windows", "source": "frost", "mode": "dark", ...}`. omalook does not make them; it recognises them:
+`{"look": "windows", "source": "frost", "mode": "dark", ...}`. The look makes them (see [Dress and accent](#dress-and-accent)
+for how omalook asks it to); omalook recognises them:
 
 - A theme belongs to a look when it is in the look's manifest `themes`, **or** its folder has the look's marker and a
   `.dressed` whose `look` is the look's name. A folder with only one of the two, or with the `.dressed` of another look, is
@@ -94,6 +97,31 @@ A look can write a *dressed theme*: a user theme folder in `~/.config/omarchy/th
   another earlier theme. When the source is no longer installed it falls back as for any look's theme: the look's own
   record, else Omarchy's default theme. A first switch from a dressed theme records its source as your earlier theme.
 - `omalook set OTHER-LOOK` from a dressed theme goes to the other look's own theme, as from any look's theme.
+
+## Dress and accent
+
+A look that can dress themes says so in its manifest (`dress`, below), and then any Omarchy theme can be dressed in it, and
+its accent set, from omalook:
+
+```bash
+omalook dress frost                          # frost dressed in the current look (Windows: windows-frost)
+omalook dress frost --light --accent '#e81123'
+omalook dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress, switch
+omalook dress --install URL --no-switch      # install and dress, print the command to switch
+omalook dress --list                         # the dressed themes
+omalook dress --remove frost
+omalook dress --refresh-modules
+omalook accent '#e81123'                     # also --from-wallpaper [FILE], --reset, --status
+omalook dress frost --look windows           # a look by name, whatever the current one is
+```
+
+omalook does not know what dressing is. It runs the look's own `dress` (or `accent`) command in the look's source folder
+(fetched at its pin first, like extras) and passes every other argument through, one for one, with no shell in between
+(spaces, quotes and `$` arrive as typed), so the look's own `--help` and option checks apply (`omalook dress --help` is the
+look's). `--look NAME` is omalook's: it picks the look (default: the current look; with the current look `stock` it is
+required) and is not passed on. The command's exit status is omalook's. When the look has no `dress` key, omalook says so
+and runs nothing: the macOS look cannot dress themes until omatosh gets its own `./dress`. When the look's pin
+predates its `dress` command, omalook says that too; bump the pin (`scripts/pin`).
 
 ## Your tweaks are remembered per look
 
@@ -158,6 +186,10 @@ one) and is registered by `omalook add`.
   "install": ["./install.sh", "--files-only"],   // theme folders and plugins, no extras
   "uninstall": ["./uninstall.sh"],
   "previousState": "extras",               // each extra records and restores its own earlier values
+  "dress": {                               // optional: the look can dress themes (omalook dress, omalook accent)
+    "command": ["./dress"],
+    "accentCommand": ["./accent"]          // optional
+  },
   "extras": {
     "command": ["./extras"],               // extras on|off NAME..., status, previous-theme (below)
     "available": [{"name": "floating", "description": "…", "default": true}]
@@ -166,7 +198,7 @@ one) and is registered by `omalook add`.
 ```
 
 (The comments above are explanation; the file is plain JSON.) The commands are relative to the repo, run from its
-folder. The extras command answers three things beyond `on` and `off NAME...`:
+folder; `dress.command` and `dress.accentCommand` are checked like `extras.command` (a `./path` and fixed arguments). The extras command answers three things beyond `on` and `off NAME...`:
 
 - `status`: one line per extra, `NAME off`, `NAME on ours` (on, and the look holds a record of your earlier value) or
   `NAME on` (on, with no such record: not the look's). A look that never says `ours` has every extra that is on
@@ -204,7 +236,8 @@ prompts answered through a real pty. It covers set on an installed look, on a mi
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
 failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
 look that records nothing), dressed themes (recognised, `stock` back to the source theme, a gone source, a foreign
-`.dressed` not claimed), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
+`.dressed` not claimed), `dress` and `accent` (each form passed through, `--look`, awkward arguments kept, the exit status, no
+`dress` key, stock, a pin that lacks the command, the manifest check), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
 kept through rotations, first visits, a failed switch retried, forget, remove, corrupt and wrong-typed snapshots, unsupported
 keys, a pin changed in one look being global, omadows' old `taskbar-memory.json` imported once. `tests/owner-situation.sh` replays the
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its

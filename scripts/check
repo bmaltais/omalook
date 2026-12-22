@@ -34,7 +34,7 @@ done
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
   shellcheck "$root/omalook" "$root/install.sh" "$root/scripts/check" "$root/scripts/pin" "$root"/tests/*.sh \
-    "$root/tests/fixtures/look/install.sh" "$root/tests/fixtures/look/uninstall.sh" "$root/tests/fixtures/look/extras" || failed=1
+    "$root/tests/fixtures/look/install.sh" "$root/tests/fixtures/look/uninstall.sh" "$root/tests/fixtures/look/extras" "$root/tests/fixtures/look/dress" "$root/tests/fixtures/look/accent" || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

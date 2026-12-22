@@ -23,19 +23,21 @@ STUB
 chmod +x "$scratch/bin/omarchy"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
-# mk_look NAME: a fake look as a git repo in $scratch/repos/NAME, pinned as a built-in entry
+# mk_look NAME [nodress]: a fake look as a git repo in $scratch/repos/NAME, pinned as a built-in entry (nodress: its manifest has no dress key)
 mk_look() {
   local name=$1 repo=$scratch/repos/$1 f
   mkdir -p "$repo"
-  for f in omalook.json install.sh uninstall.sh extras; do
+  for f in omalook.json install.sh uninstall.sh extras dress accent; do
     sed -e "s/@NAME@/$name/g" -e "s#@URL@#file://$repo#g" "$root/tests/fixtures/look/$f" >"$repo/$f"
   done
-  chmod +x "$repo/install.sh" "$repo/uninstall.sh" "$repo/extras"
+  chmod +x "$repo/install.sh" "$repo/uninstall.sh" "$repo/extras" "$repo/dress" "$repo/accent"
+  if [[ ${2:-} == nodress ]]; then jq 'del(.dress)' "$repo/omalook.json" >"$repo/omalook.json.new" && mv "$repo/omalook.json.new" "$repo/omalook.json"; fi
   git -C "$repo" init -q -b main && git -C "$repo" add -A && git -C "$repo" commit -q -m "$name"
   OMALOOK_BUILTIN_DIR=$scratch/builtin "$root/scripts/pin" "$name" "$repo" >/dev/null
 }
 mk_look one
 mk_look two
+mk_look plain nodress
 commit_one=$(git -C "$scratch/repos/one" rev-parse HEAD)
 
 new_home() {
@@ -177,7 +179,7 @@ om set stock >/dev/null 2>&1 || fail "stock retry failed"
 # ---- unknown look, list, status
 new_home info
 om set nope >"$scratch/out" 2>&1 && fail "unknown look: succeeded"
-grep -q 'Known looks: one two, stock' "$scratch/out" || fail "unknown look: does not list the known looks: $(cat "$scratch/out")"
+grep -q 'Known looks: one plain two, stock' "$scratch/out" || fail "unknown look: does not list the known looks: $(cat "$scratch/out")"
 om list >"$scratch/out" 2>&1
 grep -qE '^one +missing' "$scratch/out" || fail "list: one is not shown as missing"
 om set one --yes >/dev/null 2>&1
@@ -570,6 +572,88 @@ echo 'junk' >"$home/.local/state/omadows/taskbar-memory.json"
 builtin=$scratch/builtin-win om memory >"$scratch/out" 2>&1
 [[ ! -e $home/.local/state/omadows/taskbar-memory.json ]] || fail "migration: a junk file stayed"
 rm -rf "$scratch/repos/windows"
+
+# ---- dress and accent: the look's own commands, run from its source folder with our argv untouched
+new_home dress
+run "$scratch/repos/one/install.sh" --files-only
+om set one >/dev/null 2>&1 || fail "dress: set one failed"
+dcalls() { cat "$home/dresscalls" 2>/dev/null || true; }
+om dress sleighride --light --accent '#e81123' >"$scratch/out" 2>&1 || { fail "dress THEME failed"; cat "$scratch/out"; }
+[[ $(dcalls) == $'dress:one:4\nsleighride\n--light\n--accent\n\\#e81123' ]] || fail "dress THEME: the look got: $(dcalls)"
+grep -q 'one dress ran in one' "$scratch/out" || fail "dress: not run in the look's source folder: $(cat "$scratch/out")"
+rm -f "$home/dresscalls"
+om dress --install https://example.invalid/t.git --no-switch >/dev/null 2>&1 || fail "dress --install failed"
+[[ $(dcalls) == $'dress:one:3\n--install\nhttps://example.invalid/t.git\n--no-switch' ]] || fail "dress --install: the look got: $(dcalls)"
+rm -f "$home/dresscalls"
+for a in --list --refresh-modules; do om dress "$a" >/dev/null 2>&1 || fail "dress $a failed"; done
+om dress --remove sleighride >/dev/null 2>&1 || fail "dress --remove failed"
+[[ $(dcalls) == $'dress:one:1\n--list\ndress:one:1\n--refresh-modules\ndress:one:2\n--remove\nsleighride' ]] || fail "dress --list/--refresh-modules/--remove: the look got: $(dcalls)"
+rm -f "$home/dresscalls"
+for a in '#e81123' --from-wallpaper --reset --status; do om accent "$a" >/dev/null 2>&1 || fail "accent $a failed"; done
+[[ $(dcalls) == $'accent:one:1\n\\#e81123\naccent:one:1\n--from-wallpaper\naccent:one:1\n--reset\naccent:one:1\n--status' ]] || fail "accent: the look got: $(dcalls)"
+# every argument arrives as it was typed: spaces, quotes, a glob, a command substitution, empty, a dash, a newline
+rm -f "$home/dresscalls"
+# shellcheck disable=SC2016  # the single quotes are the point: nothing may expand them
+nasty=('a b' '$(touch pwned)' ';' '*' "it's" '' '-x' $'two\nlines' '`id`' '--look-not')
+om dress "${nasty[@]}" >/dev/null 2>&1 || fail "dress with awkward arguments failed"
+[[ $(dcalls) == "$({ echo "dress:one:${#nasty[@]}"; printf '%q\n' "${nasty[@]}"; })" ]] || fail "dress awkward arguments: the look got: $(dcalls)"
+[[ ! -e pwned && ! -e $scratch/repos/one/pwned && ! -e $home/.local/share/omalook/looks/one/pwned ]] || fail "dress: an argument was run by a shell"
+# --look NAME picks the look (and is not passed on); the look must be installed
+rm -f "$home/dresscalls"
+om dress t --look two >"$scratch/out" 2>&1 && fail "dress --look of an uninstalled look succeeded"
+grep -q 'not installed' "$scratch/out" || fail "dress --look two (not installed): $(cat "$scratch/out")"
+run "$scratch/repos/two/install.sh" --files-only
+om dress --look two t --dark >/dev/null 2>&1 || fail "dress --look two failed"
+om accent --look two --status >/dev/null 2>&1 || fail "accent --look two failed"
+[[ $(dcalls) == $'dress:two:2\nt\n--dark\naccent:two:1\n--status' ]] || fail "--look two: the looks got: $(dcalls)"
+# the look's exit status is ours
+env_run() { run env FAKE_DRESS_EXIT=3 "$root/omalook" "$@"; }
+env_run dress t >/dev/null 2>&1; [[ $? == 3 ]] || fail "dress: the look's exit status 3 was lost"
+env_run accent --status >/dev/null 2>&1; [[ $? == 3 ]] || fail "accent: the look's exit status 3 was lost"
+# errors, with nothing run
+rm -f "$home/dresscalls"
+run "$scratch/repos/plain/install.sh" --files-only
+om dress t --look plain >"$scratch/out" 2>&1 && fail "dress on a look with no dress key succeeded"
+grep -q 'the plain look cannot dress themes yet' "$scratch/out" || fail "dress, no dress key: $(cat "$scratch/out")"
+om accent '#fff' --look plain >"$scratch/out" 2>&1 && fail "accent on a look with no dress key succeeded"
+grep -q 'the plain look cannot set an accent yet' "$scratch/out" || fail "accent, no dress key: $(cat "$scratch/out")"
+om dress t --look nonesuch >"$scratch/out" 2>&1 && fail "dress --look of an unknown look succeeded"
+grep -q "unknown look 'nonesuch'" "$scratch/out" || fail "dress, unknown look: $(cat "$scratch/out")"
+om dress >"$scratch/out" 2>&1 && fail "dress with nothing to dress succeeded"
+grep -q 'needs a THEME' "$scratch/out" || fail "dress with no argument: $(cat "$scratch/out")"
+om accent >"$scratch/out" 2>&1 && fail "accent with no argument succeeded"
+om dress --look >"$scratch/out" 2>&1 && fail "dress --look with no name succeeded"
+om --install https://example.invalid/t.git >/dev/null 2>&1 && fail "omalook --install (not after dress) was accepted"
+[[ -z $(dcalls) ]] || fail "dress errors still ran the look: $(dcalls)"
+new_home dressstock
+om dress t >"$scratch/out" 2>&1 && fail "dress with the current look stock succeeded"
+grep -q 'current look is stock' "$scratch/out" || fail "dress on stock: $(cat "$scratch/out")"
+[[ ! -e $home/dresscalls ]] || fail "dress on stock ran a look"
+# a look pinned at a commit that lacks its dress command says so
+new_home dressold
+run "$scratch/repos/one/install.sh" --files-only
+om set one >/dev/null 2>&1
+git -C "$home/.local/share/omalook/looks/one" rm -q --cached dress >/dev/null 2>&1; rm -f "$home/.local/share/omalook/looks/one/dress"
+git -C "$home/.local/share/omalook/looks/one" checkout -q --detach HEAD 2>/dev/null
+om dress t >"$scratch/out" 2>&1 && fail "dress with the command missing from the source succeeded"
+grep -q 'does not have it yet' "$scratch/out" || fail "dress, missing command: $(cat "$scratch/out")"
+# help lists them
+om help >"$scratch/out" 2>&1 || fail "omalook help failed"
+grep -q 'omalook dress' "$scratch/out" || fail "help: dress is not listed"
+grep -q 'omalook accent' "$scratch/out" || fail "help: accent is not listed"
+# the manifest: dress is optional; command (and accentCommand) are commands like extras.command
+vd=$scratch/repos/vd
+mkdir -p "$vd"
+good() { jq "$1" "$scratch/repos/one/omalook.json" >"$vd/omalook.json"; om validate "$vd" >"$scratch/out" 2>&1; }
+good '.' || fail "validate rejected a manifest with dress and accentCommand"
+good 'del(.dress.accentCommand)' || fail "validate rejected a dress with no accentCommand"
+good 'del(.dress)' || fail "validate rejected a manifest with no dress"
+for edit in '.dress = "./dress"' '.dress = {}' '.dress.command = "./dress"' '.dress.command = []' '.dress.command = [1]' \
+  '.dress.command = ["dress"]' '.dress.command = ["./../dress"]' '.dress.accentCommand = "./accent"' '.dress.accentCommand = ["/bin/sh"]' \
+  '.dress.extra = 1' '.dress = null'; do
+  good "$edit" && fail "validate accepted dress: $edit"
+  grep -q 'dress' "$scratch/out" || fail "validate: no dress problem for $edit: $(cat "$scratch/out")"
+done
 
 # ---- install.sh: a link in ~/.local/bin, refused over somebody else's file, removed only when ours
 new_home inst
