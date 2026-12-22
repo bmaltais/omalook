@@ -1,0 +1,19 @@
+#!/bin/bash
+# scripts/pin NAME REPO-DIR [COMMIT]: writes looks/NAME.json, the built-in entry of a look: the omalook.json of REPO-DIR at
+# COMMIT (default HEAD) plus its source {git, commit}. Run it when a look's repo has a new commit omalook should install.
+# OMALOOK_BUILTIN_DIR picks another folder than looks/ (the tests do).
+set -eu
+name=${1:?usage: scripts/pin NAME REPO-DIR [COMMIT]}
+repo=${2:?usage: scripts/pin NAME REPO-DIR [COMMIT]}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+out=${OMALOOK_BUILTIN_DIR:-$here/looks}
+commit=$(git -C "$repo" rev-parse "${3:-HEAD}^{commit}")
+mkdir -p "$out"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+git -C "$repo" show "$commit:omalook.json" >"$tmp"
+git=$(jq -er '.source.git' "$tmp")
+[[ $(jq -r .name "$tmp") == "$name" ]] || { echo "pin: omalook.json names the look $(jq -r .name "$tmp"), not $name" >&2; exit 1; }
+jq --arg c "$commit" --arg g "$git" '.source = {git: $g, commit: $c}' "$tmp" >"$out/$name.json"
+"$here/omalook" validate "$out/$name.json" >/dev/null
+echo "pinned $name at $commit in $out/$name.json"

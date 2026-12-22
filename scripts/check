@@ -1,0 +1,38 @@
+#!/bin/bash
+# Fast checks, nothing outside a scratch folder: shellcheck, the shipped looks, and omalook against fake looks.
+# Run before committing.
+set -u
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+failed=0
+fail() { echo "FAIL: $*"; failed=1; }
+
+# ---- the built-in looks: valid, pinned to a full commit, git URL on GitHub
+for f in "$root"/looks/*.json; do
+  "$root/omalook" validate "$f" >/dev/null || fail "$f is not a valid look"
+  jq -e '.source.commit | test("^[0-9a-f]{40}$")' "$f" >/dev/null || fail "$f: source.commit is not a full commit"
+  [[ $(jq -r .name "$f") == "$(basename "$f" .json)" ]] || fail "$f: the file is not named after the look"
+  grep -q "$(jq -r '.source.git' "$f" | cut -d/ -f4-5)" "$root/CREDITS.md" || fail "CREDITS.md does not name the source of $f"
+done
+
+# ---- the same look repos, when they sit next to this one: their omalook.json is what the pin says
+for f in "$root"/looks/*.json; do
+  name=$(basename "$f" .json)
+  for repo in "$HOME/github/omadows" "$HOME/github/omatosh"; do
+    [[ $(git -C "$repo" show "$(jq -r .source.commit "$f"):omalook.json" 2>/dev/null | jq -r .name 2>/dev/null) == "$name" ]] || continue
+    diff <(git -C "$repo" show "$(jq -r .source.commit "$f"):omalook.json" | jq -S .) <(jq -S 'del(.source.commit)' "$f") >/dev/null ||
+      fail "$name: looks/$name.json differs from omalook.json of $repo at the pinned commit (scripts/pin $name $repo)"
+  done
+done
+
+# ---- omalook against fake looks, in scratch homes
+"$root/tests/omalook.sh" || failed=1
+
+# ---- shell scripts
+if command -v shellcheck >/dev/null; then
+  shellcheck "$root/omalook" "$root/scripts/check" "$root/scripts/pin" "$root"/tests/*.sh \
+    "$root/tests/fixtures/look/install.sh" "$root/tests/fixtures/look/uninstall.sh" "$root/tests/fixtures/look/extras" || failed=1
+fi
+
+((failed == 0)) && echo "check: ok" || echo "check: FAILED"
+exit "$failed"

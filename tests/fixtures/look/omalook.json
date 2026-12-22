@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "@NAME@",
+  "title": "Fake look @NAME@",
+  "marker": ".@NAME@",
+  "themes": {"dark": "@NAME@", "light": "@NAME@-light"},
+  "source": {"git": "@URL@"},
+  "install": ["./install.sh", "--files-only"],
+  "uninstall": ["./uninstall.sh"],
+  "previousState": "extras",
+  "extras": {
+    "command": ["./extras"],
+    "available": [
+      {"name": "alpha", "description": "the first extra", "default": true},
+      {"name": "beta", "description": "the second extra", "default": true},
+      {"name": "gamma", "description": "off unless asked for", "default": false}
+    ]
+  }
+}

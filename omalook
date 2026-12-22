@@ -1,0 +1,499 @@
+#!/bin/bash
+# omalook: switch the whole desktop "look" of Omarchy in one step.
+#   omalook list                          the known looks, installed or not
+#   omalook status                        the active look, and each look's extras
+#   omalook set LOOK|stock [options]      switch: extras of the old look off, the new look's on, then its theme
+#   omalook install LOOK                  install a look's theme files (no extras, no theme switch)
+#   omalook remove LOOK                   uninstall a look completely
+#   omalook add PATH|GIT-URL [--commit SHA]   register a look from its omalook.json
+#   omalook validate PATH|FILE            check a look's omalook.json
+# Options of set: --yes (install a missing look without asking), --mode dark|light, --extras LIST|all|none.
+# A look is a repo with an omalook.json (README.md says what is in it). omalook never reimplements an installer: it
+# runs the look's own install.sh and extras script. Needs bash, jq, git; no daemon, no root.
+# shellcheck disable=SC2016  # jq programs are single-quoted on purpose: their $names are jq's, not the shell's
+set -eu
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+here=$(dirname "$self")
+builtin_dir=${OMALOOK_BUILTIN_DIR:-$here/looks}
+data=${XDG_DATA_HOME:-$HOME/.local/share}/omalook
+registry=$data/registry
+clones=$data/looks
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/omalook
+state_file=$state_dir/state.json
+themes_dir=$HOME/.config/omarchy/themes
+omarchy_state=$HOME/.local/state/omarchy/current
+
+M='' L_name='' L_kind='' L_git='' L_commit='' L_path=''
+die() { echo "omalook: $*" >&2; exit 1; }
+say() { echo "omalook: $*"; }
+warn() { echo "omalook: $*" >&2; }
+
+usage() {
+  sed -n '2,11p' "$self" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+}
+
+command -v jq >/dev/null || die "jq is needed."
+command -v git >/dev/null || die "git is needed."
+
+# ---------------------------------------------------------------- the manifest
+# One jq program: every problem of a manifest (or of a registry entry, which is a manifest plus its source), one per line.
+manifest_problems='
+  def okname: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$");
+  def okcmd: type == "array" and length > 0 and all(.[]; type == "string")
+    and (.[0] | test("^\\./[A-Za-z0-9._/-]+$") and (contains("..") | not));
+  [
+    (if .schemaVersion != 1 then "schemaVersion must be 1" else empty end),
+    (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not) then "name must be lowercase letters, digits and dashes"
+     elif .name == "stock" then "the name stock is reserved" else empty end),
+    (if (.title | type) != "string" then "title must be text" else empty end),
+    (if (.marker | type) != "string" or (.marker | test("^\\.[A-Za-z0-9._-]+$") | not) then "marker must be a file name like .omadows" else empty end),
+    (if (.themes | type) != "object" or ((.themes | keys) - ["dark", "light"] | length) > 0 or (.themes | length) == 0
+       or ((.themes | to_entries) | any(.value | okname | not)) then "themes must be an object with dark and/or light theme names" else empty end),
+    (if (.install | okcmd) | not then "install must be a command like [\"./install.sh\", \"--files-only\"]" else empty end),
+    (if (.uninstall | okcmd) | not then "uninstall must be a command like [\"./uninstall.sh\"]" else empty end),
+    (if .previousState != "extras" then "previousState must be \"extras\" (each extra records and restores its own earlier values)" else empty end),
+    (if (.extras.command | okcmd) | not then "extras.command must be a command like [\"./extras\"]" else empty end),
+    (if (.extras.available | type) != "array"
+        or (.extras.available | any((.name | okname | not) or (.description | type) != "string" or (.default | type) != "boolean"))
+        or ((.extras.available | map(.name) | unique | length) != (.extras.available | length))
+     then "extras.available must be a list of {name, description, default} with unique names" else empty end),
+    (if (.source.git // "x" | type) != "string" then "source.git must be text" else empty end)
+  ] | .[]'
+
+validate_json() { # validate_json FILE WHAT: exit 1 with every problem
+  local problems
+  jq -e . "$1" >/dev/null 2>&1 || die "$2 is not JSON."
+  problems=$(jq -r "$manifest_problems" "$1")
+  [[ -z $problems ]] && return 0
+  warn "$2 is not a valid look:"
+  printf '  - %s\n' "${problems//$'\n'/$'\n'  - }" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------- the registry
+# Built-in entries ship with omalook (looks/NAME.json); `omalook add` writes the owner's own, which win.
+# A git entry is the manifest plus source {git, commit}; a path entry is only source {path} and reads the manifest live.
+entry_file() { # entry_file NAME: the file, or fail
+  if [[ -f $registry/$1.json ]]; then echo "$registry/$1.json"
+  elif [[ -f $builtin_dir/$1.json ]]; then echo "$builtin_dir/$1.json"
+  else return 1; fi
+}
+all_looks() {
+  local f
+  for f in "$registry"/*.json "$builtin_dir"/*.json; do
+    [[ -f $f ]] && basename "$f" .json
+  done | sort -u
+}
+known_looks() { all_looks | tr '\n' ' ' | sed 's/ $//'; }
+
+# load_look NAME: sets M (the manifest as one line of JSON), L_name, L_kind (git|path), L_git, L_commit, L_path.
+load_look() {
+  local f
+  f=$(entry_file "$1") || return 1
+  L_name=$1
+  if [[ $(jq -r '.source.path // empty' "$f") ]]; then
+    L_kind=path
+    L_path=$(jq -r '.source.path' "$f")
+    [[ -f $L_path/omalook.json ]] || die "$1: $L_path/omalook.json is missing (the look was registered from that folder)."
+    validate_json "$L_path/omalook.json" "$L_path/omalook.json"
+    M=$(jq -c --arg p "$L_path" '. + {source: {path: $p}}' "$L_path/omalook.json")
+    [[ $(jq -r .name <<<"$M") == "$1" ]] || die "$1: $L_path/omalook.json names the look $(jq -r .name <<<"$M")."
+    L_git=
+    L_commit=
+  else
+    L_kind=git
+    validate_json "$f" "the entry for $1 ($f)"
+    M=$(jq -c . "$f")
+    L_git=$(jq -r '.source.git // empty' <<<"$M")
+    L_commit=$(jq -r '.source.commit // empty' <<<"$M")
+    [[ -n $L_git && $L_commit =~ ^[0-9a-f]{40}$ ]] || die "$1: the entry has no source.git and a 40-digit source.commit."
+    L_path=$clones/$1
+  fi
+  return 0
+}
+m() { jq -r "$@" <<<"$M"; }
+
+source_label() {
+  if [[ $L_kind == path ]]; then echo "$L_path"; else echo "$L_git @ ${L_commit:0:12}"; fi
+}
+
+# ---------------------------------------------------------------- the source folder of a git look
+clone_failed() {
+  warn "could not fetch $L_git. Nothing was changed."
+  warn "Offline? Try again when online. A private repo needs you signed in: gh auth login && gh auth setup-git"
+  exit 1
+}
+
+# Make $clones/NAME be the pinned commit, or fail with nothing changed. A path look is its own folder.
+ensure_source() {
+  [[ $L_kind == git ]] || return 0
+  local dir=$L_path tmp head
+  if [[ -d $dir/.git ]]; then
+    head=$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)
+    if [[ $head != "$L_commit" ]]; then
+      [[ -z $(git -C "$dir" status --porcelain 2>/dev/null) ]] || die "$dir has local changes; not touching it."
+      git -C "$dir" cat-file -e "$L_commit^{commit}" 2>/dev/null ||
+        GIT_TERMINAL_PROMPT=0 git -C "$dir" fetch -q origin 2>/dev/null || clone_failed
+      git -C "$dir" checkout -q --detach "$L_commit" 2>/dev/null || die "$L_commit is not in $L_git."
+    fi
+  else
+    mkdir -p "$data"
+    tmp=$(mktemp -d "$data/.clone.XXXXXX")
+    if ! GIT_TERMINAL_PROMPT=0 git clone -q "$L_git" "$tmp/repo" 2>/dev/null; then
+      rm -rf "${tmp:?}"
+      clone_failed
+    fi
+    if ! git -C "$tmp/repo" checkout -q --detach "$L_commit" 2>/dev/null; then
+      rm -rf "${tmp:?}"
+      die "$L_commit is not in $L_git. Nothing was changed."
+    fi
+    mkdir -p "$clones"
+    rm -rf "${dir:?}"
+    mv "$tmp/repo" "$dir"
+    rm -rf "${tmp:?}"
+  fi
+  [[ $(git -C "$dir" rev-parse HEAD) == "$L_commit" ]] || die "$dir is not at $L_commit after checkout."
+  # What was registered must be what the repo says: a look cannot change under a pin.
+  [[ -f $dir/omalook.json ]] || die "$L_name: $dir/omalook.json is missing at $L_commit."
+  [[ $(jq -S 'del(.source)' "$dir/omalook.json") == "$(jq -S 'del(.source)' <<<"$M")" ]] ||
+    die "$L_name: omalook.json at $L_commit differs from the registered one. Run: omalook add $L_git --commit $L_commit"
+}
+
+# ---------------------------------------------------------------- the desktop
+active_theme() { cat "$omarchy_state/theme.name" 2>/dev/null || true; }
+
+# installed | missing | foreign (a theme folder of the look's name that is not the look's)
+install_state() {
+  local t result=installed
+  while read -r t; do
+    if [[ -e $themes_dir/$t ]]; then
+      [[ -f $themes_dir/$t/$(m .marker) ]] || { echo foreign; return; }
+    else
+      result=missing
+    fi
+  done < <(m '.themes[]')
+  echo "$result"
+}
+foreign_theme() {
+  local t
+  while read -r t; do
+    if [[ -e $themes_dir/$t && ! -f $themes_dir/$t/$(m .marker) ]]; then echo "$themes_dir/$t"; return; fi
+  done < <(m '.themes[]')
+}
+
+# run_in_look NAME-OF-JQ-COMMAND ARGS...: the look's own script, from its folder
+run_cmd() { # run_cmd JQ-PATH ARG...: JQ-PATH is install, uninstall or extras.command
+  local -a cmd
+  mapfile -t cmd < <(jq -r "$1[]" <<<"$M")
+  shift
+  (cd "$L_path" && "${cmd[@]}" "$@")
+}
+
+extras_status() { # extras_status: lines "NAME on|off"
+  run_cmd .extras.command status 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- the state
+state_json() { if [[ -f $state_file ]]; then cat "$state_file"; else echo '{"previousTheme":"","current":"","managed":{}}'; fi; }
+state_get() { state_json | jq -r "$@"; }
+state_update() { # state_update JQ-ARGS...: replaces the file atomically
+  local tmp
+  mkdir -p "$state_dir"
+  tmp=$(mktemp "$state_dir/.state.XXXXXX")
+  if state_json | jq "$@" >"$tmp"; then mv "$tmp" "$state_file"; else rm -f "$tmp"; die "could not write $state_file."; fi
+}
+
+# ---------------------------------------------------------------- asking
+confirm() { # confirm QUESTION RETRY-COMMAND: yes on y, exit 1 on anything else, exit 2 with no terminal
+  local answer
+  if ((assume_yes)); then return 0; fi
+  if [[ ! -t 0 ]]; then
+    warn "$1"
+    warn "No terminal to ask on, so nothing was changed. To go ahead, run:"
+    echo "  $2" >&2
+    exit 2
+  fi
+  printf '%s [y/N] ' "$1"
+  read -r answer || answer=
+  [[ $answer == y || $answer == Y || $answer == yes ]] || { say "no changes made."; exit 1; }
+}
+
+# ---------------------------------------------------------------- the commands
+cmd_list() {
+  local name state
+  printf '%-12s %-10s %-s\n' LOOK STATE "THEMES / SOURCE"
+  while read -r name; do
+    load_look "$name" || continue
+    state=$(install_state)
+    printf '%-12s %-10s %s ; %s\n' "$name" "$state" "$(m '[.themes[]] | join(", ")')" "$(source_label)"
+  done < <(all_looks)
+}
+
+cmd_status() {
+  local name current prev state line
+  current=$(state_get .current)
+  prev=$(state_get .previousTheme)
+  if [[ -f $state_file && -n $current ]]; then say "look: $current (your earlier theme: ${prev:-unknown})"
+  else say "look: none switched by omalook"; fi
+  say "active theme: $(active_theme)"
+  while read -r name; do
+    load_look "$name" || continue
+    state=$(install_state)
+    echo "  $name: $state"
+    if [[ $state == installed && -d $L_path ]]; then
+      while read -r line; do echo "    $line"; done < <(extras_status)
+    fi
+  done < <(all_looks)
+}
+
+# parse the options shared by set and install
+assume_yes=0
+opt_mode=
+opt_extras=default
+parse_opts() {
+  while (($#)); do
+    case $1 in
+      --yes | -y) assume_yes=1 ;;
+      --mode) opt_mode=${2:-}; shift; [[ $opt_mode == dark || $opt_mode == light ]] || die "--mode is dark or light." ;;
+      --extras) opt_extras=${2:-}; shift; [[ -n $opt_extras ]] || die "--extras needs a list (a,b), all or none." ;;
+      -*) die "unknown option $1" ;;
+      *) [[ -z ${arg_look:-} ]] || die "one look at a time."; arg_look=$1 ;;
+    esac
+    shift
+  done
+}
+
+# The names of the extras to turn on, one per line.
+wanted_extras() {
+  local list name
+  case $opt_extras in
+    default) m '.extras.available[] | select(.default) | .name' ;;
+    all) m '.extras.available[].name' ;;
+    none) ;;
+    *)
+      list=${opt_extras//,/ }
+      for name in $list; do
+        [[ $(m --arg n "$name" '[.extras.available[] | select(.name == $n)] | length') == 1 ]] ||
+          die "$L_name has no extra $name. It has: $(m '[.extras.available[].name] | join(", ")')"
+        echo "$name"
+      done
+      ;;
+  esac
+}
+
+install_files() {
+  say "installing $L_name ($(source_label))"
+  run_cmd .install || die "the installer of $L_name failed; see above."
+  [[ $(install_state) == installed ]] || die "$L_name did not install its theme folders; see above."
+}
+
+# Turn off every managed extra that the target look does not want on (all of them when target is empty).
+extras_off_managed() { # extras_off_managed TARGET WANTED...
+  local target=$1 name want l n keep off_names
+  shift
+  local saved=("$M" "$L_name" "$L_kind" "$L_git" "$L_commit" "$L_path")
+  while read -r l; do
+    [[ -n $l ]] || continue
+    off_names=()
+    while read -r n; do
+      [[ -n $n ]] || continue
+      keep=0
+      if [[ $l == "$target" ]]; then for want in "$@"; do [[ $want == "$n" ]] && keep=1; done; fi
+      ((keep)) || off_names+=("$n")
+    done < <(state_get --arg l "$l" '.managed[$l] // [] | .[]')
+    ((${#off_names[@]})) || continue
+    if load_look "$l" && [[ -d $L_path ]]; then
+      for name in "${off_names[@]}"; do
+        say "$l: extra $name off"
+        run_cmd .extras.command off "$name" || warn "could not turn off $name of $l; see above."
+      done
+    else
+      warn "$l is no longer there to turn off ${off_names[*]}; forgetting them."
+    fi
+    state_update --arg l "$l" --argjson o "$(printf '%s\n' "${off_names[@]}" | jq -R . | jq -sc .)" \
+      '.managed[$l] = ((.managed[$l] // []) - $o) | if (.managed[$l] | length) == 0 then del(.managed[$l]) else . end'
+  done < <(state_json | jq -r '.managed | keys[]')
+  M=${saved[0]} L_name=${saved[1]} L_kind=${saved[2]} L_git=${saved[3]} L_commit=${saved[4]} L_path=${saved[5]}
+}
+
+cmd_set() {
+  local arg_look='' look name mode theme want_list status_after retry
+  local -a want=()
+  parse_opts "$@"
+  look=$arg_look
+  [[ -n $look ]] || usage
+  if [[ $look == stock ]]; then cmd_stock; return; fi
+  if ! load_look "$look"; then
+    warn "unknown look '$look'. Known looks: $(known_looks), stock"
+    exit 1
+  fi
+  want_list=$(wanted_extras)
+  while read -r name; do [[ -n $name ]] && want+=("$name"); done <<<"$want_list"
+
+  # Which theme: the look's dark or light one, as asked, else as the current theme is.
+  mode=$opt_mode
+  if [[ -z $mode ]]; then
+    mode=$(sed -n 's/^mode *= *"\(.*\)".*/\1/p' "$omarchy_state/theme/colors.toml" 2>/dev/null | head -1)
+    [[ $mode == light ]] || mode=dark
+  fi
+  theme=$(m --arg mode "$mode" '.themes[$mode] // (.themes | to_entries[0].value)')
+
+  retry="omalook set $look --yes"
+  [[ -z $opt_mode ]] || retry+=" --mode $opt_mode"
+  [[ $opt_extras == default ]] || retry+=" --extras $opt_extras"
+
+  case $(install_state) in
+    foreign)
+      die "$(foreign_theme) exists and is not a $look theme; not touching it. Move or rename it, then run this again."
+      ;;
+    missing)
+      confirm "$look is not installed (source: $(source_label)). Install it, with ${want[*]:-no extras}?" "$retry"
+      ensure_source
+      install_files
+      ;;
+    installed) ensure_source ;;
+  esac
+
+  # The owner's own theme, recorded once: a second switch must not take a look's theme for the original.
+  if [[ ! -f $state_file ]]; then
+    state_update --arg t "$(active_theme)" '.previousTheme = $t'
+  fi
+
+  # Off first (every managed extra the new look does not want), then on.
+  extras_off_managed "$look" "${want[@]}"
+  local -A on_before=()
+  local state_name state_value
+  while read -r state_name state_value; do on_before[$state_name]=$state_value; done < <(extras_status)
+  for name in "${want[@]}"; do
+    if [[ ${on_before[$name]:-off} == on ]] && ! state_json | jq -e --arg l "$look" --arg n "$name" '.managed[$l] // [] | index($n)' >/dev/null; then
+      say "extra $name is already on (yours): leaving it alone"
+      continue
+    fi
+    say "$look: extra $name on"
+    if ! run_cmd .extras.command on "$name"; then
+      warn "extra $name did not turn on; see above."
+      continue
+    fi
+    status_after=$(extras_status | sed -n "s/^$name //p")
+    if [[ $status_after == on ]]; then
+      state_update --arg l "$look" --arg n "$name" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'
+    else
+      warn "extra $name is still off (see the message above)."
+    fi
+  done
+  state_update --arg l "$look" '.current = $l'
+
+  say "switching to $theme"
+  if ! omarchy theme set "$theme"; then
+    die "omarchy theme set $theme failed. The extras are on; run omalook set $look again, or omalook set stock to undo."
+  fi
+  say "now on $look ($theme)"
+}
+
+cmd_stock() {
+  local prev
+  if [[ ! -f $state_file ]]; then
+    say "nothing to restore: omalook has not switched this desktop."
+    return 0
+  fi
+  prev=$(state_get .previousTheme)
+  extras_off_managed ""
+  if [[ -n $prev ]]; then
+    say "switching back to $prev"
+    omarchy theme set "$prev" || die "omarchy theme set $prev failed. The extras are off; switch yourself, or run omalook set stock again."
+  else
+    warn "no earlier theme was recorded; pick one with: omarchy theme set NAME"
+  fi
+  rm -f "$state_file"
+  rmdir "$state_dir" 2>/dev/null || true
+  say "back to stock. The themes of every look stay installed."
+}
+
+cmd_install() {
+  local arg_look=''
+  parse_opts "$@"
+  [[ -n $arg_look ]] || usage
+  load_look "$arg_look" || die "unknown look '$arg_look'. Known looks: $(known_looks)"
+  [[ $(install_state) != foreign ]] || die "$(foreign_theme) exists and is not a $arg_look theme; not touching it. Move or rename it, then run this again."
+  ensure_source
+  install_files
+  say "installed. Switch with: omalook set $arg_look"
+}
+
+cmd_remove() {
+  local arg_look=''
+  parse_opts "$@"
+  [[ -n $arg_look ]] || usage
+  load_look "$arg_look" || die "unknown look '$arg_look'. Known looks: $(known_looks)"
+  [[ -d $L_path ]] || die "$arg_look has no source folder here ($L_path), so its uninstaller is not available."
+  confirm "Remove $arg_look: its theme folders, extras and plugins?" "omalook remove $arg_look --yes"
+  if [[ -f $state_file && $(state_get .current) == "$arg_look" ]]; then
+    cmd_stock
+    load_look "$arg_look"
+  fi
+  run_cmd .uninstall || die "the uninstaller of $arg_look failed; see above."
+  say "removed $arg_look. It stays registered: omalook install $arg_look puts it back."
+}
+
+cmd_validate() {
+  local target=${1:-}
+  [[ -n $target ]] || usage
+  [[ -d $target ]] && target=$target/omalook.json
+  [[ -f $target ]] || die "$target does not exist."
+  validate_json "$target" "$target"
+  say "$target is a valid look: $(jq -r '.name' "$target")"
+}
+
+cmd_add() {
+  local arg=${1:-} commit='' tmp name src abs
+  [[ -n $arg ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --commit) commit=${2:-}; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  mkdir -p "$registry"
+  if [[ -d $arg ]]; then
+    [[ -z $commit ]] || die "--commit is for a git source."
+    abs=$(cd "$arg" && pwd)
+    validate_json "$abs/omalook.json" "$abs/omalook.json"
+    name=$(jq -r .name "$abs/omalook.json")
+    jq -n --arg n "$name" --arg p "$abs" '{name: $n, source: {path: $p}}' >"$registry/$name.json"
+    say "added $name from $abs (read from that folder every time; for a look under development)."
+    return
+  fi
+  tmp=$(mktemp -d "$data/.add.XXXXXX")
+  if ! GIT_TERMINAL_PROMPT=0 git clone -q "$arg" "$tmp/repo" 2>/dev/null; then
+    rm -rf "${tmp:?}"
+    L_git=$arg
+    clone_failed
+  fi
+  [[ -z $commit ]] || git -C "$tmp/repo" checkout -q --detach "$commit" 2>/dev/null || { rm -rf "${tmp:?}"; die "$commit is not in $arg."; }
+  commit=$(git -C "$tmp/repo" rev-parse HEAD)
+  [[ -f $tmp/repo/omalook.json ]] || { rm -rf "${tmp:?}"; die "$arg has no omalook.json at ${commit:0:12}."; }
+  (validate_json "$tmp/repo/omalook.json" "omalook.json of $arg") || { rm -rf "${tmp:?}"; exit 1; }
+  name=$(jq -r .name "$tmp/repo/omalook.json")
+  jq --arg g "$arg" --arg c "$commit" '.source = {git: $g, commit: $c}' "$tmp/repo/omalook.json" >"$registry/$name.json"
+  mkdir -p "$clones"
+  src=$clones/$name
+  rm -rf "${src:?}"
+  mv "$tmp/repo" "$src"
+  rm -rf "${tmp:?}"
+  say "added $name from $arg @ ${commit:0:12}. Install it with: omalook install $name"
+}
+
+case ${1:-} in
+  list) cmd_list ;;
+  status) cmd_status ;;
+  set) shift; cmd_set "$@" ;;
+  install) shift; cmd_install "$@" ;;
+  remove) shift; cmd_remove "$@" ;;
+  add) shift; cmd_add "$@" ;;
+  validate) shift; cmd_validate "$@" ;;
+  *) usage ;;
+esac
