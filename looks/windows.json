@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "9428887ee14c2b6b0cbcc9246503050f431505d5"
+    "commit": "1b7e7c043014ecef0e0e161691655150b0e51d54"
   },
   "install": [
     "./install.sh",
@@ -32,6 +32,11 @@
       {
         "name": "taskbar",
         "description": "StartBar set up like the Windows 11 taskbar",
+        "default": true
+      },
+      {
+        "name": "topbar",
+        "description": "Omarchy's top bar loses the network, bluetooth and audio icons that StartBar's Quick Settings shows (only with a StartBar that has Quick Settings)",
         "default": true
       },
       {

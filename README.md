@@ -38,7 +38,7 @@ known out of the box (`looks/`); `omalook add` registers more.
 3. **Not installed: it asks first.** Nothing is installed silently:
 
    ```
-   windows is not installed (source: https://github.com/bmaltais/omadows @ 0290713487ea). Install it, with floating taskbar appearance? [y/N]
+   windows is not installed (source: https://github.com/bmaltais/omadows @ 0290713487ea). Install it, with floating taskbar topbar appearance? [y/N]
    ```
 
    Only `y` installs. `--yes` skips the question. With no terminal and no `--yes`, nothing is changed, the exit status
