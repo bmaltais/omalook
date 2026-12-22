@@ -13,14 +13,31 @@ fail() { echo "FAIL: $*"; failed=1; }
 mkdir -p "$scratch/bin" "$scratch/builtin"
 cat >"$scratch/bin/omarchy" <<'STUB'
 #!/bin/bash
-# stub: `omarchy theme set NAME` records NAME as the active theme (fails when FAIL_THEME is set)
-[[ $1 == theme && $2 == set ]] || exit 2
-[[ -z ${FAIL_THEME:-} ]] || exit 1
-mkdir -p "$HOME/.local/state/omarchy/current"
-echo "$3" >"$HOME/.local/state/omarchy/current/theme.name"
-echo "theme $3" >>"$HOME/calls"
+# stub: `omarchy theme set NAME` records NAME as the active theme (fails when FAIL_THEME is set). The plugin commands
+# (`plugin enable|disable|list`, `bar put`) are only written to $HOME/shellcalls; FAIL_SHELL makes them fail.
+case "$1 $2" in
+  "theme set")
+    [[ -z ${FAIL_THEME:-} ]] || exit 1
+    mkdir -p "$HOME/.local/state/omarchy/current"
+    echo "$3" >"$HOME/.local/state/omarchy/current/theme.name"
+    echo "theme $3" >>"$HOME/calls"
+    ;;
+  "plugin list") echo "$PANEL_LIST" ;;
+  "plugin enable" | "plugin disable" | "bar put")
+    [[ -z ${FAIL_SHELL:-} ]] || exit 1
+    echo "$*" >>"$HOME/shellcalls"
+    ;;
+  *) exit 2 ;;
+esac
 STUB
-chmod +x "$scratch/bin/omarchy"
+cat >"$scratch/bin/omarchy-shell" <<'STUB'
+#!/bin/bash
+# stub: records its arguments in $HOME/shellcalls (fails when FAIL_SHELL is set); `shell toggle` answers $TOGGLE_ANSWER
+[[ -z ${FAIL_SHELL:-} ]] || exit 1
+echo "shell: $*" >>"$HOME/shellcalls"
+[[ $2 != toggle ]] || echo "${TOGGLE_ANSWER:-true}"
+STUB
+chmod +x "$scratch/bin/omarchy" "$scratch/bin/omarchy-shell"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
 # mk_look NAME [nodress]: a fake look as a git repo in $scratch/repos/NAME, pinned as a built-in entry (nodress: its manifest has no dress key)
@@ -700,6 +717,128 @@ for edit in '.dress = "./dress"' '.dress = {}' '.dress.command = "./dress"' '.dr
   good "$edit" && fail "validate accepted dress: $edit"
   grep -q 'dress' "$scratch/out" || fail "validate: no dress problem for $edit: $(cat "$scratch/out")"
 done
+
+# ---- status --json says which looks can dress and set an accent, their themes and where they come from (the text is pinned by status_pin)
+new_home sj
+status_json
+jq -e '(.looks[] | select(.name == "one") | .dress == true and .accent == true and .themes == {dark: "one", light: "one-light"} and (.source.git | startswith("file://")) and (.source.commit | test("^[0-9a-f]{40}$")))
+  and (.looks[] | select(.name == "plain") | .dress == false and .accent == false)' "$scratch/status.json" >/dev/null || fail "status --json: dress, accent, themes, source: $(jq -c '.looks' "$scratch/status.json")"
+
+# ---- extras on|off: one extra of the current look, by the same rules as set
+new_home ex
+run "$scratch/repos/one/install.sh" --files-only
+om extras on alpha >"$scratch/out" 2>&1 && fail "extras: worked with no look switched to (stock)"
+grep -q 'current look is stock' "$scratch/out" || fail "extras on stock: $(cat "$scratch/out")"
+om set one >/dev/null 2>&1 || fail "extras: set one failed"
+om extras >"$scratch/out" 2>&1 && fail "extras: no action was accepted"
+om extras sideways alpha >/dev/null 2>&1 && fail "extras: a wrong action was accepted"
+om extras on >/dev/null 2>&1 && fail "extras on: no name was accepted"
+: >"$home/calls"
+om extras on nonesuch >"$scratch/out" 2>&1 && fail "extras: an unknown extra was accepted"
+grep -q 'has no extra nonesuch' "$scratch/out" || fail "extras, unknown name: $(cat "$scratch/out")"
+om extras off alpha nonesuch >/dev/null 2>&1 && fail "extras: one unknown name among known ones was accepted"
+[[ -z $(calls) && $(extras_on one) == "alpha beta " ]] || fail "extras: an unknown name still changed something: '$(extras_on one)'"
+om extras off alpha >"$scratch/out" 2>&1 || { fail "extras off alpha failed"; cat "$scratch/out"; }
+[[ $(extras_on one) == "beta " && $(st .managed.one) == '["beta"]' ]] || fail "extras off: on='$(extras_on one)' managed=$(st .managed.one)"
+om extras off alpha >"$scratch/out" 2>&1 || fail "extras off twice failed"
+grep -q 'already off' "$scratch/out" || fail "extras off twice: $(cat "$scratch/out")"
+om extras on alpha gamma >"$scratch/out" 2>&1 || { fail "extras on alpha gamma failed"; cat "$scratch/out"; }
+[[ $(extras_on one) == "alpha beta gamma " && $(st .managed.one) == '["alpha","beta","gamma"]' ]] || fail "extras on: on='$(extras_on one)' managed=$(st .managed.one)"
+om extras on alpha >"$scratch/out" 2>&1 || fail "extras on twice failed"
+grep -q 'already on' "$scratch/out" || fail "extras on twice: $(cat "$scratch/out")"
+[[ $(grep -c 'one on alpha' "$home/calls") == 1 ]] || fail "extras on twice ran the extra twice: $(calls)"
+status_json
+jq -e '.looks[] | select(.name == "one") | [.extras[] | select(.state == "on" and .ours)] | length == 3' "$scratch/status.json" >/dev/null || fail "status --json after extras: $(jq -c '.looks[0].extras' "$scratch/status.json")"
+# leaving the look still turns off what extras turned on
+om set stock >/dev/null 2>&1 || fail "extras: set stock failed"
+[[ $(extras_on one) == "" ]] || fail "extras: stock left extras on: '$(extras_on one)'"
+# an extra that is the owner's (on, with no record) is left alone, on or off
+new_home exy
+run "$scratch/repos/one/install.sh" --files-only
+om set one --extras none >/dev/null 2>&1 || fail "extras: set one --extras none failed"
+mkdir -p "$home/fake/one" && echo mine >"$home/fake/one/gamma"
+om extras on gamma >"$scratch/out" 2>&1 || fail "extras on of an owner's extra failed"
+grep -q 'yours' "$scratch/out" || fail "extras on, yours: $(cat "$scratch/out")"
+[[ $(st '.managed // {}') == '{}' ]] || fail "extras on took the owner's extra: $(cat "$state")"
+om extras off gamma >"$scratch/out" 2>&1 && fail "extras off turned off an owner's extra"
+[[ -f $home/fake/one/gamma && $(cat "$home/fake/one/gamma") == mine ]] || fail "extras off touched an owner's extra"
+# a failing extra is reported with exit 1 and not recorded; a look that is not installed is refused
+run env FAKE_FAIL=alpha "$root/omalook" extras on alpha >"$scratch/out" 2>&1 && fail "extras on of a failing extra succeeded"
+[[ $(extras_on one) == "gamma " && $(st '.managed // {}') == '{}' ]] || fail "extras on of a failing extra was recorded: $(extras_on one) $(cat "$state")"
+printf '%s\n' '{"previousTheme":"x","current":"two","managed":{}}' >"$state"
+om extras on alpha >"$scratch/out" 2>&1 && fail "extras of a look that is not installed succeeded"
+grep -q 'not installed' "$scratch/out" || fail "extras, not installed: $(cat "$scratch/out")"
+# your StartBar tweaks of an extra's keys survive turning it off and on
+mem_home exm
+om set one >/dev/null 2>&1 || fail "extras memory: set one failed"
+sbset alignment '"right"'
+om extras off alpha >/dev/null 2>&1 || fail "extras memory: off failed"
+sbis '"left"' 1 || fail "extras memory: off did not put the earlier values back: $(sbget alignment) $(sbget opacity)"
+om extras on alpha >"$scratch/out" 2>&1 || fail "extras memory: on failed"
+sbis '"right"' 0.85 || fail "extras memory: the tweak did not come back: $(sbget alignment) $(sbget opacity)"
+grep -q 'tweaks are back' "$scratch/out" || fail "extras memory: no word about it: $(cat "$scratch/out")"
+
+# ---- panel install|remove|open|status: a copy of plugin/ with a marker, enabled through omarchy; only ever its own folder
+new_home pn
+pdest=$home/.config/omarchy/plugins/io.github.bmaltais.omalook-panel
+pid=io.github.bmaltais.omalook-panel
+om panel status >"$scratch/out" 2>&1 || fail "panel status failed"
+grep -q 'not installed' "$scratch/out" || fail "panel status before install: $(cat "$scratch/out")"
+om panel open >"$scratch/out" 2>&1 && fail "panel open before install succeeded"
+om panel remove >"$scratch/out" 2>&1 || fail "panel remove before install failed"
+grep -q 'not installed' "$scratch/out" || fail "panel remove before install: $(cat "$scratch/out")"
+[[ ! -e $pdest && ! -e $home/shellcalls ]] || fail "panel remove before install changed something"
+om panel install >"$scratch/out" 2>&1 || { fail "panel install failed"; cat "$scratch/out"; }
+[[ -f $pdest/manifest.json && -f $pdest/Panel.qml && -f $pdest/i18n/en.json && -f $pdest/.omalook ]] || fail "panel install: the plugin is not in $pdest: $(ls -A "$pdest")"
+diff -r -q -x .omalook "$root/plugin" "$pdest" >/dev/null || fail "panel install: the copy differs from plugin/"
+[[ $(jq -r .id "$pdest/manifest.json") == "$pid" ]] || fail "panel install: wrong manifest"
+[[ -z $(find "$home/.config/omarchy/plugins" -name '.io.github*') ]] || fail "panel install: left a temporary folder"
+grep -qx "shell: -q shell rescanPlugins" "$home/shellcalls" || fail "panel install: the shell was not told to rescan: $(cat "$home/shellcalls")"
+grep -qx "bar put $pid --section right" "$home/shellcalls" || fail "panel install: the widget was not put on the bar: $(cat "$home/shellcalls")"
+run env PANEL_LIST="[{\"id\":\"$pid\",\"enabled\":true}]" "$root/omalook" panel status >"$scratch/out" 2>&1
+grep -q 'installed, up to date.*; enabled in the shell' "$scratch/out" || fail "panel status after install: $(cat "$scratch/out")"
+# again: the same result, the folder replaced (also a stale file of ours)
+echo stale >"$pdest/stale.txt"
+om panel install >/dev/null 2>&1 || fail "panel install twice failed"
+[[ ! -e $pdest/stale.txt && -f $pdest/.omalook ]] || fail "panel install twice: did not replace the folder"
+echo changed >"$pdest/Panel.qml"
+om panel status 2>&1 | grep -q 'differs' || fail "panel status: a changed copy is not noticed"
+om panel install >/dev/null 2>&1
+# open: the toggle, by id; a "false" answer is an error
+: >"$home/shellcalls"
+om panel open >/dev/null 2>&1 || fail "panel open failed"
+grep -qx "shell: shell toggle $pid" "$home/shellcalls" || fail "panel open: wrong call: $(cat "$home/shellcalls")"
+run env TOGGLE_ANSWER=false "$root/omalook" panel open >"$scratch/out" 2>&1 && fail "panel open with a false answer succeeded"
+run env FAIL_SHELL=1 "$root/omalook" panel open >/dev/null 2>&1 && fail "panel open with no shell succeeded"
+# install with no shell running still installs, and says what is left to do
+rm -rf "$pdest"
+run env FAIL_SHELL=1 "$root/omalook" panel install >"$scratch/out" 2>&1 || fail "panel install with no shell failed"
+[[ -f $pdest/.omalook ]] || fail "panel install with no shell: nothing installed"
+grep -q 'omarchy bar put' "$scratch/out" || fail "panel install with no shell did not say what is left: $(cat "$scratch/out")"
+# remove: disables, deletes the folder, nothing else
+mkdir -p "$home/.config/omarchy/plugins/io.github.other" && echo x >"$home/.config/omarchy/plugins/io.github.other/manifest.json"
+echo '{"keep":1}' >"$home/.config/omarchy/shell.json"
+: >"$home/shellcalls"
+om panel remove >"$scratch/out" 2>&1 || fail "panel remove failed"
+[[ ! -e $pdest ]] || fail "panel remove: the folder is still there"
+grep -qx "plugin disable $pid" "$home/shellcalls" || fail "panel remove: not disabled: $(cat "$home/shellcalls")"
+[[ $(cat "$home/.config/omarchy/plugins/io.github.other/manifest.json") == x && $(cat "$home/.config/omarchy/shell.json") == '{"keep":1}' ]] || fail "panel remove touched something else"
+om panel remove >/dev/null 2>&1 || fail "panel remove twice failed"
+# a folder of that name that is not ours, or a link: refused by install, remove and status, left as it is
+for kind in folder link; do
+  rm -rf "$pdest"
+  if [[ $kind == folder ]]; then mkdir -p "$pdest" && echo mine >"$pdest/manifest.json"; else mkdir -p "$home/elsewhere" && echo mine >"$home/elsewhere/manifest.json" && ln -s "$home/elsewhere" "$pdest"; fi
+  : >"$home/shellcalls"
+  om panel install >/dev/null 2>&1 && fail "panel install over a foreign $kind succeeded"
+  om panel remove >/dev/null 2>&1 && fail "panel remove of a foreign $kind succeeded"
+  om panel status 2>&1 | grep -q 'not an omalook panel' || fail "panel status of a foreign $kind"
+  [[ $(cat "$pdest/manifest.json") == mine && ! -f $pdest/.omalook && -z $(cat "$home/shellcalls") ]] || fail "panel: touched a foreign $kind"
+done
+[[ -L $pdest ]] || fail "panel: the foreign link is gone"
+om panel bogus >/dev/null 2>&1 && fail "panel with a wrong action succeeded"
+om help >"$scratch/out" 2>&1
+grep -q 'omalook panel' "$scratch/out" || fail "help: panel is not listed"
+grep -q 'omalook extras' "$scratch/out" || fail "help: extras is not listed"
 
 # ---- install.sh: a link in ~/.local/bin, refused over somebody else's file, removed only when ours
 new_home inst

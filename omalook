@@ -11,6 +11,8 @@
 #   omalook forget LOOK|stock|all         drop it
 #   omalook dress THEME|--install URL|--list|--remove THEME ...   dress an Omarchy theme in the current look (--look NAME)
 #   omalook accent COLOR|--from-wallpaper|--reset|--status ...    the look's accent colour (--look NAME)
+#   omalook extras on|off NAME...         turn extras of the current look on or off, one by one (what the panel uses)
+#   omalook panel install|remove|open|status   the settings panel: a shell plugin that runs these commands for you
 # Options of set: --yes (install a missing look without asking), --mode dark|light, --extras LIST|all|none.
 # A look is a repo with an omalook.json (README.md says what is in it). omalook never reimplements an installer: it
 # runs the look's own install.sh and extras script. Needs bash, jq, git; no daemon, no root.
@@ -31,6 +33,10 @@ shell_json=$HOME/.config/omarchy/shell.json
 startbar_id=io.github.bmaltais.startbar
 legacy_memory=${XDG_STATE_HOME:-$HOME/.local/state}/omadows/taskbar-memory.json
 themes_dir=$HOME/.config/omarchy/themes
+panel_id=io.github.bmaltais.omalook-panel
+panel_src=$here/plugin
+panel_dest=$HOME/.config/omarchy/plugins/$panel_id
+panel_marker=.omalook
 omarchy_state=$HOME/.local/state/omarchy/current
 
 M='' L_name='' L_kind='' L_git='' L_commit='' L_path=''
@@ -38,7 +44,7 @@ die() { echo "omalook: $*" >&2; exit 1; }
 say() { echo "omalook: $*"; }
 warn() { echo "omalook: $*" >&2; }
 
-help_text() { sed -n '2,15p' "$self" | sed 's/^# \{0,1\}//'; }
+help_text() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//'; }
 usage() {
   help_text >&2
   exit 1
@@ -391,6 +397,7 @@ describe_memory() { jq -r 'to_entries | map("\(.key)=\(.value | if .present then
 # memory_save SLOT LOOK NAME...: before LOOK is left (SLOT is the file, LOOK's own name or the baseline). Its keys (those its
 # extras NAME... set; stock: all) are saved with their present values. Nothing to save (no such keys, no StartBar entry)
 # leaves what was saved before alone.
+memory_merge=0   # 1: the new values go over what was saved, which keeps the keys of extras that are off meanwhile (`extras`)
 memory_save() {
   local slot=$1 look=$2 eff snap
   shift 2
@@ -398,6 +405,7 @@ memory_save() {
   [[ $eff != '{}' ]] || return 0
   snap=$(shell_entry | jq -c --argjson k "$eff" '. as $e | reduce ($k | keys[]) as $key ({}; .[$key] = (if $e | has($key) then {present: true, value: $e[$key]} else {present: false} end))') || return 0
   [[ -n $snap ]] || return 0
+  if ((memory_merge)); then snap=$(jq -c --argjson n "$snap" '. + $n' <<<"$(memory_load "$slot")"); fi
   memory_write "$slot" "$snap"
 }
 
@@ -543,9 +551,11 @@ status_json() {
     statuses=
     if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
     looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
-      --argjson available "$(m '.extras.available // []')" '
+      --argjson available "$(m '.extras.available // []')" --argjson man "$M" '
       ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
-      | {name: $name, title: $title, installState: $state, extras: [$available[] | . as $e
+      | {name: $name, title: $title, installState: $state,
+         dress: (($man.dress.command | type) == "array"), accent: (($man.dress.accentCommand | type) == "array"),
+         themes: ($man.themes // {}), source: ($man.source // {}), extras: [$available[] | . as $e
           | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
           | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"),
              description: ($e.description // ""), default: ($e.default // false)}]}')")
@@ -770,6 +780,75 @@ cmd_stock() {
   say "back to stock. The themes of every look, and every dressed theme, stay installed."
 }
 
+# extras on|off NAME...: the extras of the current look, one by one: what the settings panel's switches run. The same rules as
+# `set`: an extra omalook turns on is recorded as managed (so leaving the look turns it off and puts your earlier value back);
+# one that is on with no record of an earlier value is yours: it is left alone, on or off. Your StartBar tweaks of the extra's keys
+# are saved before and put back after, as when a look is left and entered.
+cmd_extras() {
+  local action=${1:-} look name now status_after managed_one exit_code=0
+  local -a managed=()
+  [[ $action == on || $action == off ]] || die "usage: omalook extras on|off NAME..."
+  shift
+  (($#)) || die "omalook extras $action needs the name of an extra."
+  look=$(current_look)
+  [[ $look != stock ]] || die "the current look is stock, which has no extras. Switch to a look first: omalook set LOOK"
+  load_look "$look" || die "unknown look '$look'. Known looks: $(known_looks), stock"
+  [[ $(install_state) == installed ]] || die "$look is not installed here. omalook set $look installs it."
+  for name in "$@"; do
+    [[ $(m --arg n "$name" '[.extras.available[] | select(.name == $n)] | length') == 1 ]] ||
+      die "$look has no extra $name. It has: $(m '[.extras.available[].name] | join(", ")')"
+  done
+  ensure_source
+  adopt_ours
+  while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+  memory_merge=1 memory_save "$look" "$look" "${managed[@]}" || true
+  for name in "$@"; do
+    now=$(extras_status | awk -v n="$name" '$1 == n { print $2 }')
+    if state_json | jq -e --arg l "$look" --arg n "$name" '.managed[$l] // [] | index($n)' >/dev/null; then managed_one=1; else managed_one=0; fi
+    if [[ $action == on ]]; then
+      if [[ $now == on ]]; then
+        if ((managed_one)); then say "$look: extra $name is already on"; else say "$look: extra $name is already on (yours): leaving it alone"; fi
+        continue
+      fi
+      say "$look: extra $name on"
+      if ! run_cmd .extras.command on "$name"; then
+        warn "extra $name did not turn on; see above."
+        exit_code=1
+        continue
+      fi
+      status_after=$(extras_status | awk -v n="$name" '$1 == n { print $2 }')
+      if [[ $status_after == on ]]; then
+        state_update --arg l "$look" --arg n "$name" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'
+      else
+        warn "extra $name is still off (see the message above)."
+        exit_code=1
+      fi
+    else
+      if ((managed_one)); then
+        say "$look: extra $name off"
+        if ! run_cmd .extras.command off "$name"; then
+          warn "extra $name did not turn off; see above."
+          exit_code=1
+          continue
+        fi
+        state_update --arg l "$look" --arg n "$name" \
+          '.managed[$l] = ((.managed[$l] // []) - [$n]) | if (.managed[$l] | length) == 0 then del(.managed[$l]) else . end'
+      elif [[ $now == on ]]; then
+        warn "extra $name is on, and omalook did not turn it on (it is yours): not turning it off."
+        exit_code=1
+      else
+        say "$look: extra $name is already off"
+      fi
+    fi
+  done
+  if [[ $action == on ]]; then
+    managed=()
+    while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+    memory_apply "$look" "${managed[@]}"
+  fi
+  return "$exit_code"
+}
+
 # A name memory and forget accept: a known look, stock, or one that has a snapshot left.
 memory_name_ok() { [[ $1 != _* ]] && { [[ $1 == stock ]] || entry_file "$1" >/dev/null 2>&1 || [[ -f $memory_dir/$1.json ]]; }; }
 
@@ -921,8 +1000,93 @@ dress_cmd() {
   run_cmd "$key" "${rest[@]}"
 }
 
+# ---------------------------------------------------------------- the settings panel
+# The panel is a shell plugin (plugin/ beside this script) that only runs the commands above. It is installed as a copy, with a
+# marker file: a copy keeps working when this checkout moves or is deleted, and the marker is how install, remove and status
+# tell their own folder from somebody else's of the same name. Re-running install is how it is updated.
+panel_check_dest() { # fails, saying so, when the destination exists and is not ours
+  [[ -e $panel_dest || -L $panel_dest ]] || return 0
+  [[ ! -L $panel_dest && -f $panel_dest/$panel_marker ]] && return 0
+  warn "$panel_dest exists and is not an omalook panel; not touching it."
+  warn "move or rename it, then run this again."
+  return 1
+}
+
+panel_enabled() { # prints enabled, disabled or unknown (no running shell to ask)
+  local list
+  list=$(omarchy plugin list --json 2>/dev/null) || { echo unknown; return; }
+  jq -r --arg id "$panel_id" '[.[] | select(.id == $id)] | if length == 0 then "unknown" elif .[0].enabled then "enabled" else "disabled" end' <<<"$list" 2>/dev/null || echo unknown
+}
+
+panel_install() {
+  local stage
+  [[ -f $panel_src/manifest.json ]] || die "there is no plugin folder next to omalook ($panel_src)."
+  jq -e --arg id "$panel_id" '.id == $id' "$panel_src/manifest.json" >/dev/null 2>&1 || die "$panel_src/manifest.json is not the panel's ($panel_id)."
+  panel_check_dest || exit 1
+  mkdir -p "$(dirname "$panel_dest")"
+  stage=$(mktemp -d "$(dirname "$panel_dest")/.$panel_id.XXXXXX")
+  chmod 755 "$stage"
+  if ! cp -R "$panel_src/." "$stage/"; then rm -rf "${stage:?}"; die "could not copy $panel_src."; fi
+  echo "Installed by omalook panel install. Installing again replaces this folder; omalook panel remove deletes it." >"$stage/$panel_marker"
+  rm -rf "${panel_dest:?}"
+  mv "$stage" "$panel_dest"
+  say "installed the panel in $panel_dest"
+  # The running shell has to know the new folder before it can put the widget on the bar; both are best effort.
+  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  if omarchy bar put "$panel_id" --section right >/dev/null 2>&1; then
+    say "its icon is on the bar. Open it with that icon, or: omalook panel open"
+  else
+    warn "could not put it on the bar. Start the Omarchy shell, then run: omarchy bar put $panel_id --section right"
+  fi
+  command -v omalook >/dev/null 2>&1 || [[ -x $HOME/.local/bin/omalook ]] ||
+    warn "the panel runs omalook by name, and it is not on your PATH. Put it there with: $here/install.sh"
+}
+
+panel_remove() {
+  panel_check_dest || exit 1
+  if [[ ! -e $panel_dest ]]; then
+    say "the panel is not installed."
+    return 0
+  fi
+  omarchy plugin disable "$panel_id" >/dev/null 2>&1 || true
+  rm -rf "${panel_dest:?}"
+  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  say "removed the panel ($panel_dest). omalook, its looks and your settings are untouched."
+}
+
+panel_status() {
+  if [[ ! -e $panel_dest && ! -L $panel_dest ]]; then
+    say "panel: not installed. Install it with: omalook panel install"
+  elif panel_check_dest 2>/dev/null; then
+    if diff -r -q -x "$panel_marker" "$panel_src" "$panel_dest" >/dev/null 2>&1; then
+      say "panel: installed, up to date ($panel_dest); $(panel_enabled) in the shell"
+    else
+      say "panel: installed, but it differs from the copy next to omalook; update it with: omalook panel install"
+    fi
+  else
+    say "panel: $panel_dest exists and is not an omalook panel."
+  fi
+}
+
+cmd_panel() {
+  local answer
+  case ${1:-} in
+    install) panel_install ;;
+    remove) panel_remove ;;
+    status) panel_status ;;
+    open)
+      [[ -f $panel_dest/$panel_marker ]] || die "the panel is not installed. Install it with: omalook panel install"
+      answer=$(omarchy-shell shell toggle "$panel_id") || die "could not reach the Omarchy shell (is it running?)."
+      [[ $answer != false ]] || die "the shell did not open the panel: is it enabled? See: omalook panel status"
+      ;;
+    *) die "usage: omalook panel install|remove|open|status" ;;
+  esac
+}
+
 case ${1:-} in
   help|-h|--help) help_text ;;
+  extras) shift; cmd_extras "$@" ;;
+  panel) shift; cmd_panel "$@" ;;
   dress) shift; dress_cmd dress "$@" ;;
   accent) shift; dress_cmd accent "$@" ;;
   list) cmd_list ;;
