@@ -74,7 +74,8 @@ new_home() { # new_home NAME ACTIVE-THEME LAYOUT
   done
   mkdir -p "$home/.local/share/themes/Omadows-Light/gtk-3.0" "$home/.local/share/themes/Omadows-Dark/gtk-3.0" "$home/.local/share/icons/Omadows-Cursors/cursors"
 }
-run() { env -i PATH="$b:/usr/bin" HOME="$home" LANG=C.UTF-8 DBUS_SESSION_BUS_ADDRESS=stub OMALOOK_BUILTIN_DIR="$scratch/builtin" "$@"; }
+# (omadows' taskview extra is on by default in the look; with no pins file it says so and installs nothing: no network, status "taskview off")
+run() { env -i PATH="$b:/usr/bin" HOME="$home" LANG=C.UTF-8 DBUS_SESSION_BUS_ADDRESS=stub OMALOOK_BUILTIN_DIR="$scratch/builtin" OMADOWS_TASKVIEW_CONF=/nonexistent "$@"; }
 om() { run "$root/omalook" "$@"; }
 active() { cat "$home/.local/state/omarchy/current/theme.name"; }
 layout() { cat "$home/layout"; }
@@ -92,7 +93,7 @@ run omarchy theme set omadows
 st=$home/.local/state
 [[ $(cat "$st/omadows/previous-theme") == glassy && $(cat "$st/omatosh/previous-theme") == retro-82 ]] || fail "setup: the two previous-theme files are not glassy and retro-82"
 [[ -f $st/omadows/previous-layout && -f $st/omadows/taskbar.json && -d $st/omadows/appearance ]] || fail "setup: omadows' own state files are not there"
-[[ $(extras "$omadows") == "appearance on ours floating on ours taskbar on ours topbar off switcher on ours " ]] || fail "setup: omadows extras: $(extras "$omadows")"
+[[ $(extras "$omadows") == "appearance on ours floating on ours taskview off taskbar on ours topbar off switcher on ours " ]] || fail "setup: omadows extras: $(extras "$omadows")"
 [[ $(sb) == '["center",0.85,"bottom"]' ]] || fail "setup: the taskbar preset is not applied: $(sb)"
 [[ $(cat "$home/gs/gtk-theme") == "'Omadows-Dark'" || $(cat "$home/gs/gtk-theme") == "'Adwaita'" ]] || fail "setup: gtk-theme is $(cat "$home/gs/gtk-theme")"
 
@@ -102,24 +103,24 @@ om add "$omatosh" >/dev/null 2>&1 || fail "add omatosh failed"
 om set windows >"$scratch/out" 2>&1 || { fail "set windows (1) failed"; cat "$scratch/out"; }
 grep -q 'your earlier theme: retro-82' "$scratch/out" || fail "set windows: did not find retro-82: $(cat "$scratch/out")"
 grep -q 'already on (yours)' "$scratch/out" && fail "set windows: took an extra the look turned on for the owner's"
-[[ $(active) == omadows && $(extras "$omadows") == "appearance on ours floating on ours taskbar on ours topbar off switcher on ours " ]] || fail "set windows: theme $(active), extras $(extras "$omadows")"
+[[ $(active) == omadows && $(extras "$omadows") == "appearance on ours floating on ours taskview off taskbar on ours topbar off switcher on ours " ]] || fail "set windows: theme $(active), extras $(extras "$omadows")"
 [[ $(extras "$omatosh") == "panel off " ]] || fail "set windows: the macOS panel is still on: $(extras "$omatosh")"
 om set macos >"$scratch/out" 2>&1 || { fail "set macos failed"; cat "$scratch/out"; }
 [[ $(active) == glassy && $(extras "$omatosh") == "panel on ours " ]] || fail "set macos: theme $(active), panel $(extras "$omatosh")"
-[[ $(extras "$omadows") == "appearance off floating on taskbar off topbar off switcher off " ]] || fail "set macos: windows extras not off (floating stays on: it was the owner's own default): $(extras "$omadows")"
+[[ $(extras "$omadows") == "appearance off floating on taskview off taskbar off topbar off switcher off " ]] || fail "set macos: windows extras not off (floating stays on: it was the owner's own default): $(extras "$omadows")"
 [[ $(layout) == floating && $(sb) == '["left",1,null]' && ! -e $st/omadows/taskbar.json ]] || fail "set macos: layout $(layout), StartBar $(sb)"
 [[ ! -e $home/.config/omarchy/plugins/io.github.bmaltais.omadows-switcher ]] || fail "set macos: the Alt+Tab plugin is still installed"
 [[ $(cat "$home/gs/gtk-theme") == "'Adwaita'" && $(cat "$home/gs/icon-theme") == "'Adwaita'" && $(cat "$home/gs/cursor-theme") == "'default'" ]] || fail "set macos: GTK values not back"
 om set windows >"$scratch/out" 2>&1 || { fail "set windows (2) failed"; cat "$scratch/out"; }
 [[ $(active) == omadows && $(extras "$omatosh") == "panel off " ]] || fail "set windows (2): theme $(active), panel $(extras "$omatosh")"
-[[ $(extras "$omadows") == "appearance on ours floating on taskbar on ours topbar off switcher on ours " ]] || fail "set windows (2): $(extras "$omadows")"
+[[ $(extras "$omadows") == "appearance on ours floating on taskview off taskbar on ours topbar off switcher on ours " ]] || fail "set windows (2): $(extras "$omadows")"
 [[ $(jq -r .previousTheme "$st/omalook/state.json") == retro-82 ]] || fail "the recorded theme changed: $(jq -r .previousTheme "$st/omalook/state.json")"
 
 # ---- stock
 om set stock >"$scratch/out" 2>&1 || { fail "set stock failed"; cat "$scratch/out"; }
 grep -q 'switching back to retro-82 (' "$scratch/out" || fail "stock: does not say what it restores and why: $(cat "$scratch/out")"
 [[ $(active) == retro-82 ]] || fail "stock: theme is $(active), not retro-82"
-[[ $(extras "$omadows") == "appearance off floating on taskbar off topbar off switcher off " && $(extras "$omatosh") == "panel off " ]] || fail "stock: extras: $(extras "$omadows") $(extras "$omatosh")"
+[[ $(extras "$omadows") == "appearance off floating on taskview off taskbar off topbar off switcher off " && $(extras "$omatosh") == "panel off " ]] || fail "stock: extras: $(extras "$omadows") $(extras "$omatosh")"
 [[ $(layout) == floating && $(sb) == '["left",1,null]' && $(cat "$home/gs/gtk-theme") == "'Adwaita'" ]] || fail "stock: values not back"
 [[ -f $themes/omadows/.omadows && -f $themes/glassy/.omatosh ]] || fail "stock: a theme was deleted"
 [[ ! -e $st/omalook/state.json ]] || fail "stock: kept the state"
@@ -135,7 +136,7 @@ om add "$omadows" >/dev/null 2>&1
 om set windows >/dev/null 2>&1 || fail "fresh: set windows failed"
 [[ $(layout) == floating && $(active) == omadows ]] || fail "fresh: layout $(layout), theme $(active)"
 om set stock >/dev/null 2>&1 || fail "fresh: stock failed"
-[[ $(active) == tokyo-night && $(layout) == dwindle && $(extras "$omadows") == "appearance off floating off taskbar off topbar off switcher off " ]] || fail "fresh: theme $(active), layout $(layout), extras $(extras "$omadows")"
+[[ $(active) == tokyo-night && $(layout) == dwindle && $(extras "$omadows") == "appearance off floating off taskview off taskbar off topbar off switcher off " ]] || fail "fresh: theme $(active), layout $(layout), extras $(extras "$omadows")"
 
 # ---- the owner's own floating default, no record of omadows: left alone
 new_home own tokyo-night floating

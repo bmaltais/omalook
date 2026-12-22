@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "9f9a46ab19302b681026f16dc973e41c8d798b88"
+    "commit": "ceb6f0d8e2dea87b36be8d97e2d8bc1f9dce0c0c"
   },
   "install": [
     "./install.sh",
@@ -27,6 +27,11 @@
       {
         "name": "floating",
         "description": "new windows float, with titlebars, drag and snap",
+        "default": true
+      },
+      {
+        "name": "taskview",
+        "description": "Windows-style Win+Tab Task View (the omaview plugin, fetched from its own repo at a pinned commit; Omarchy's next/previous workspace move to Super+Ctrl+Right/Left)",
         "default": true
       },
       {
