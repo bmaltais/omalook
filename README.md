@@ -8,8 +8,11 @@ omalook set macos          # the macOS look (omatosh)
 omalook set stock          # back to the theme you had, every extra off
 ```
 
-Omarchy's own picker already lists every installed theme, and `omarchy theme set` switches one. omalook is not a second
-picker. It adds what a *look* needs on top of a theme: the bundle of opt-in extras (floating windows, a taskbar, an
+Words: an Omarchy **theme** is colours and wallpapers. A **look** (`windows`, `macos`, or `stock` for none) is the shape,
+keys and behaviour of the desktop on top of a theme. A **dressed theme** is an Omarchy theme rendered for a look
+(`windows-<theme>`, made by the look's own `dress` command). Omarchy's own picker already lists every installed theme,
+and `omarchy theme set` switches one. omalook is not a second picker. It adds what a *look* needs on top of a theme:
+the bundle of opt-in extras (floating windows, a taskbar, an
 Alt+Tab switcher, a settings panel, the GTK theme and icons inside apps) turned on with the look and turned off, with
 your earlier values put back, when you leave it. It is one bash script plus `jq` and `git`. No daemon, no root.
 
@@ -18,9 +21,9 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status` | The look omalook switched to, your earlier theme, and each installed look's extras (on/off). |
+| `omalook status` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
-| `omalook set stock` | Restore your earlier theme and turn off every extra omalook turned on. No theme file is deleted. |
+| `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
 | `omalook remove LOOK [--yes]` | Uninstall a look completely (through `stock` first when it is the current one). Its remembered tweaks go with it. |
 | `omalook memory [LOOK\|stock]` | The StartBar tweaks remembered for each look (below). |
@@ -53,7 +56,9 @@ known out of the box (`looks/`); `omalook add` registers more.
    `your earlier theme: retro-82 (…)`. A second switch never records a look's own theme as the original. When the
    active theme at the first switch is itself a look's (you installed Omadows before omalook existed), it is not your
    theme: omalook asks that look for the theme it recorded at its install (`extras previous-theme`), and follows the
-   chain (omadows → glassy → retro-82) until a theme that no look owns. A loop, or a look that records nothing, ends in
+   chain (omadows → glassy → retro-82) until a theme that no look owns. A look owns the theme names in its manifest and
+   every *dressed theme* of it (below); when the active theme is a dressed theme whose source theme is still installed,
+   the source is your earlier theme. A loop, or a look that records nothing, ends in
    Omarchy's default theme (`omarchy-theme-default`), and the output says so.
 5. **Extras:** every extra omalook turned on for another look (or that this look no longer wants) goes off; the look's
    extras go on (the manifest's defaults, or `--extras`). Each extra records and restores its own earlier values (the
@@ -74,6 +79,21 @@ known out of the box (`looks/`); `omalook add` registers more.
 (`switching back to retro-82 (…)`), then forgets the state. If setting the theme fails the state stays, so
 `omalook set stock` can be run again. With no state at all (an older omalook forgot it) but a look's theme active,
 `stock` works the earlier theme out the same way. A second `stock` finds nothing to do.
+
+## Dressed themes
+
+A look can write a *dressed theme*: a user theme folder in `~/.config/omarchy/themes` (for the Windows look,
+`windows-<theme>`, rendered from one of your Omarchy themes) that holds the look's marker file and a `.dressed` JSON file
+`{"look": "windows", "source": "frost", "mode": "dark", ...}`. omalook does not make them; it recognises them:
+
+- A theme belongs to a look when it is in the look's manifest `themes`, **or** its folder has the look's marker and a
+  `.dressed` whose `look` is the look's name. A folder with only one of the two, or with the `.dressed` of another look, is
+  not claimed. So `omalook status` and the switch logic know that `windows-frost` is the Windows look.
+- `omalook status` names it: `active theme: windows-frost (dressed theme of the windows look, made from frost)`.
+- `omalook set stock` from a dressed theme goes back to its source theme (`frost`), even when the first switch recorded
+  another earlier theme. When the source is no longer installed it falls back as for any look's theme: the look's own
+  record, else Omarchy's default theme. A first switch from a dressed theme records its source as your earlier theme.
+- `omalook set OTHER-LOOK` from a dressed theme goes to the other look's own theme, as from any look's theme.
 
 ## Your tweaks are remembered per look
 
@@ -183,7 +203,8 @@ pinned commit when those sit in `~/github`), and `tests/omalook.sh`: fake looks,
 prompts answered through a real pty. It covers set on an installed look, on a missing look answering n and y, `--yes`,
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
 failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
-look that records nothing), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
+look that records nothing), dressed themes (recognised, `stock` back to the source theme, a gone source, a foreign
+`.dressed` not claimed), looks' own extras adopted, `install.sh`, and the memory: a tweak in Windows, macOS and stock each
 kept through rotations, first visits, a failed switch retried, forget, remove, corrupt and wrong-typed snapshots, unsupported
 keys, a pin changed in one look being global, omadows' old `taskbar-memory.json` imported once. `tests/owner-situation.sh` replays the
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its

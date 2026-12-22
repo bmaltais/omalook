@@ -209,14 +209,34 @@ extras_status() {
 # fetched now at its pin, the same fetch that switching to it would do; failing that, it is not consulted.
 source_ready() { [[ -d $L_path ]] && return 0; [[ $(install_state) == installed ]] && ensure_source && [[ -d $L_path ]]; }
 
-# The look an installed-or-not look owns a theme name for: its name, or nothing.
+# A dressed theme is a user theme folder (windows-<theme>) that omalook's looks write: it holds the look's marker and a
+# `.dressed` JSON file {look, source, mode, ...}. dressed_field THEME FIELD prints a field of its `.dressed`, nothing when
+# there is no (valid) file.
+dressed_field() { jq -r --arg f "$2" '.[$f] // empty | strings' "$themes_dir/$1/.dressed" 2>/dev/null || true; }
+
+# The look a theme belongs to: its name, or nothing. A look owns the theme names in its manifest, and every dressed theme
+# whose `.dressed` names the look and whose folder carries the look's marker (a folder of another look's `.dressed`, or
+# without the marker, is not claimed).
 look_of_theme() ( # look_of_theme THEME
   local l
   [[ -n $1 ]] || exit 0
   while read -r l; do
-    ( load_look "$l" 2>/dev/null && [[ $(m --arg t "$1" '[.themes[] | select(. == $t)] | length') != 0 ]] ) && { echo "$l"; exit 0; }
+    ( load_look "$l" 2>/dev/null && {
+        [[ $(m --arg t "$1" '[.themes[] | select(. == $t)] | length') != 0 ]] ||
+          { [[ $(dressed_field "$1" look) == "$(m .name)" && -f $themes_dir/$1/$(m .marker) ]]; }
+      } ) && { echo "$l"; exit 0; }
   done < <(all_looks)
 )
+
+# The theme a dressed theme was made from (its `.dressed` source), when THEME is a dressed theme of some look and that
+# source theme still exists; nothing otherwise.
+dressed_source() { # dressed_source THEME
+  local src
+  [[ -n $(look_of_theme "$1") ]] || return 0
+  src=$(dressed_field "$1" source)
+  [[ -n $src && $src != "$1" && $src != */* && $src != .* && -d $themes_dir/$src ]] && echo "$src"
+  return 0
+}
 
 # The theme a look recorded for itself when it was installed (the one it would go back to): from `extras previous-theme`.
 look_previous_theme() ( # look_previous_theme LOOK
@@ -246,7 +266,8 @@ resolve_original() {
   seen=" $t "
   trail=''
   while [[ -n $t ]] && owner=$(look_of_theme "$t") && [[ -n $owner ]]; do
-    nxt=$(look_previous_theme "$owner")
+    nxt=$(dressed_source "$t")   # a dressed theme goes back to the theme it was made from
+    [[ -n $nxt ]] || nxt=$(look_previous_theme "$owner")
     trail+="${trail:+ -> }$t (look $owner)"
     if [[ -z $nxt ]]; then
       t=''
@@ -462,13 +483,22 @@ cmd_list() {
   done < <(all_looks)
 }
 
+# " (dressed theme of the windows look, made from frost)" for a dressed theme, else nothing
+dressed_note() { # dressed_note THEME
+  local owner src
+  owner=$(look_of_theme "$1")
+  [[ -n $owner && -n $(dressed_field "$1" look) ]] || return 0
+  src=$(dressed_field "$1" source)
+  echo " (dressed theme of the $owner look${src:+, made from $src$([[ -d $themes_dir/$src ]] || echo ' - not installed')})"
+}
+
 cmd_status() {
   local name current prev state line
   current=$(state_get .current)
   prev=$(state_get .previousTheme)
   if [[ -f $state_file && -n $current ]]; then say "look: $current (your earlier theme: ${prev:-unknown})"
   else say "look: none switched by omalook"; fi
-  say "active theme: $(active_theme)"
+  say "active theme: $(active_theme)$(dressed_note "$(active_theme)")"
   while read -r name; do
     load_look "$name" || continue
     state=$(install_state)
@@ -651,7 +681,7 @@ cmd_set() {
 }
 
 cmd_stock() {
-  local prev why
+  local prev why src
   if [[ ! -f $state_file ]]; then
     # No record of a switch. When the active theme is a look's, the desktop is still in one (installed before omalook, or
     # a state that an older omalook forgot): work the earlier theme out the same way the first switch does.
@@ -666,6 +696,12 @@ cmd_stock() {
   fi
   prev=$(state_get .previousTheme)
   why=$(state_get '.previousWhy // "the theme recorded at your first switch"')
+  # On a dressed theme the way back is the theme it was made from (when that is still installed).
+  src=$(dressed_source "$(active_theme)")
+  if [[ -n $src ]]; then
+    prev=$src
+    why="$(active_theme) is a dressed theme made from $src"
+  fi
   if [[ -z $prev ]]; then
     prev=$(omarchy_default_theme)
     why="no earlier theme was recorded, so Omarchy's default theme"
@@ -684,7 +720,7 @@ cmd_stock() {
   fi
   rm -f "$state_file"
   rmdir "$state_dir" 2>/dev/null || true
-  say "back to stock. The themes of every look stay installed."
+  say "back to stock. The themes of every look, and every dressed theme, stay installed."
 }
 
 # A name memory and forget accept: a known look, stock, or one that has a snapshot left.

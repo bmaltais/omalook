@@ -293,6 +293,94 @@ om set one >/dev/null 2>&1
 om set stock >/dev/null 2>&1
 [[ $(extras_on one) == "beta " ]] || fail "legacy: stock turned off an extra with no record: '$(extras_on one)'"
 
+# ---- dressed themes: a user theme folder with the look's marker and a .dressed {look, source}. It belongs to the look named
+# in .dressed (generic: any look, the marker comes from the manifest); `stock` goes back to its source theme.
+dress() { # dress NAME LOOK SOURCE [MARKER]: a dressed theme folder in $themes (MARKER: the look's marker file, default none)
+  mkdir -p "$themes/$1"
+  jq -n --arg l "$2" --arg s "$3" '{look: $l, source: $s, mode: "dark"}' >"$themes/$1/.dressed"
+  [[ -z ${4:-} ]] || touch "$themes/$1/$4"
+}
+new_home dressed frost
+run "$scratch/repos/one/install.sh" --files-only
+run "$scratch/repos/two/install.sh" --files-only
+mkdir -p "$themes/frost" "$themes/harbor"
+dress one-frost one frost .one
+dress two-harbor two harbor .two
+dress stray-frost one frost                   # .dressed of look one but no marker: not claimed
+dress other-frost two frost .one              # marker of one, .dressed of two (marker is not two's): not claimed
+mkdir -p "$themes/own-theme" && echo '{"look":"one","source":"frost"}' >"$themes/own-theme/.dressed"   # a foreign folder
+dress gone-frost one nowhere .one             # source theme is gone
+mkdir -p "$themes/one-bad" && touch "$themes/one-bad/.one" && echo '{ not json' >"$themes/one-bad/.dressed"
+# recognised (seen through status: the look is the one `current_look` falls back to when no switch was recorded)
+echo one-frost >"$home/.local/state/omarchy/current/theme.name"
+om status >"$scratch/out" 2>&1
+grep -q 'active theme: one-frost (dressed theme of the one look, made from frost)' "$scratch/out" || { fail "dressed: status does not name the dressed theme and its source"; cat "$scratch/out"; }
+echo gone-frost >"$home/.local/state/omarchy/current/theme.name"
+om status 2>&1 | grep -q 'dressed theme of the one look, made from nowhere - not installed' || fail "dressed: status does not say the source is gone"
+for t in stray-frost other-frost own-theme; do
+  echo "$t" >"$home/.local/state/omarchy/current/theme.name"
+  om status 2>&1 | grep -q 'dressed theme' && fail "dressed: $t was claimed by a look"
+done
+echo one-bad >"$home/.local/state/omarchy/current/theme.name"
+om status 2>&1 | grep -q 'active theme: one-bad$' || fail "dressed: a corrupt .dressed is not ignored"
+
+# set stock from a dressed theme with no state (omalook never ran): back to the source, not a look's record or the default
+echo one-frost >"$home/.local/state/omarchy/current/theme.name"
+mkdir -p "$home/fake" && echo nord >"$home/fake/one-previous-theme"
+om set stock >"$scratch/out" 2>&1 || { fail "dressed: stock with no state failed"; cat "$scratch/out"; }
+[[ $(active) == frost ]] || fail "dressed: stock with no state went to $(active), not frost"
+grep -q 'switching back to frost' "$scratch/out" || fail "dressed: stock does not name the source: $(cat "$scratch/out")"
+[[ -d $themes/one-frost ]] || fail "dressed: stock deleted the dressed theme"
+
+# first switch from a dressed theme records its source as the earlier theme (and the look's record is not consulted)
+echo one-frost >"$home/.local/state/omarchy/current/theme.name"
+om set two >"$scratch/out" 2>&1 || { fail "dressed: set two failed"; cat "$scratch/out"; }
+[[ $(st .previousTheme) == '"frost"' ]] || fail "dressed: first switch recorded $(st .previousTheme), not frost"
+grep -q 'your earlier theme: frost' "$scratch/out" || fail "dressed: the earlier theme is not announced: $(cat "$scratch/out")"
+# leaving the look for a dressed theme of another look still works, and stock goes to that dressed theme's source
+echo two-harbor >"$home/.local/state/omarchy/current/theme.name"
+om set stock >"$scratch/out" 2>&1 || fail "dressed: stock from a dressed theme with a state failed"
+[[ $(active) == harbor ]] || fail "dressed: stock from two-harbor went to $(active), not harbor"
+[[ ! -e $state ]] || fail "dressed: stock left the state"
+
+# set <other look> from a dressed theme: no break, the other look's own theme
+echo one-frost >"$home/.local/state/omarchy/current/theme.name"
+om set two --yes >"$scratch/out" 2>&1 || { fail "dressed: set other look from a dressed theme failed"; cat "$scratch/out"; }
+[[ $(active) == two && $(st .current) == '"two"' && $(st .previousTheme) == '"frost"' ]] || fail "dressed: set two: theme $(active), state $(cat "$state")"
+om set stock >/dev/null 2>&1
+[[ $(active) == frost ]] || fail "dressed: stock after set two went to $(active)"
+
+# a dressed theme whose source is gone: as before (the look's own record, else the default)
+new_home dressedgone gone-frost
+run "$scratch/repos/one/install.sh" --files-only
+mkdir -p "$themes/frost" "$home/fake"
+dress gone-frost one nowhere .one
+echo nord >"$home/fake/one-previous-theme"
+om set stock >"$scratch/out" 2>&1 || { fail "dressed gone: stock failed"; cat "$scratch/out"; }
+[[ $(active) == nord ]] || fail "dressed gone: stock went to $(active), not the look's record nord"
+new_home dressedgone2 gone-frost
+run "$scratch/repos/one/install.sh" --files-only
+dress gone-frost one nowhere .one
+om set two --yes >/dev/null 2>&1
+[[ $(st .previousTheme) == '"tokyo-night"' ]] || fail "dressed gone: first switch recorded $(st .previousTheme), not the default"
+# a state that recorded another earlier theme: the dressed source still wins at stock; with the source gone, the record
+new_home dressedrec frost
+run "$scratch/repos/one/install.sh" --files-only
+mkdir -p "$themes/frost" "$themes/harbor"
+dress one-harbor one harbor .one
+om set one --yes >/dev/null 2>&1
+echo one-harbor >"$home/.local/state/omarchy/current/theme.name"
+om set stock >/dev/null 2>&1
+[[ $(active) == harbor ]] || fail "dressed: stock from one-harbor went to $(active), not its source harbor"
+new_home dressedrec2 frost
+run "$scratch/repos/one/install.sh" --files-only
+mkdir -p "$themes/frost"
+dress one-harbor one harbor .one
+om set one --yes >/dev/null 2>&1
+echo one-harbor >"$home/.local/state/omarchy/current/theme.name"
+om set stock >/dev/null 2>&1
+[[ $(active) == frost ]] || fail "dressed: stock from one-harbor (source gone) went to $(active), not the recorded frost"
+
 # ---- your tweaks, per look: one is the Windows look (its extra alpha sets StartBar keys), two the macOS look (sets none), and
 # stock. A tweak made in a look comes back in that look and in no other; pins and the like are global.
 sb=io.github.bmaltais.startbar
