@@ -21,7 +21,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). |
+| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState` and `extras` with `state`, `ours`, `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
@@ -109,9 +109,11 @@ omalook dress frost --light --accent '#e81123'
 omalook dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress, switch
 omalook dress --install URL --no-switch      # install and dress, print the command to switch
 omalook dress --list                         # the dressed themes
+omalook dress --list --json                  # the same as JSON, for a panel (the look's own flag, passed through)
 omalook dress --remove frost
 omalook dress --refresh-modules
 omalook accent '#e81123'                     # also --from-wallpaper [FILE], --reset, --status
+omalook accent --status --json               # the look's accent state as JSON (also passed through)
 omalook dress frost --look windows           # a look by name, whatever the current one is
 ```
 

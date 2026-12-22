@@ -492,17 +492,27 @@ cmd_list() {
   done < <(all_looks)
 }
 
+# dressed_info THEME: sets D_owner (the look the dressed theme belongs to) and D_src (the theme it was made from, maybe empty);
+# fails when THEME is not a dressed theme of some look
+dressed_info() {
+  D_owner=$(look_of_theme "$1")
+  [[ -n $D_owner && -n $(dressed_field "$1" look) ]] || return 1
+  D_src=$(dressed_field "$1" source)
+}
+
 # " (dressed theme of the windows look, made from frost)" for a dressed theme, else nothing
 dressed_note() { # dressed_note THEME
-  local owner src
-  owner=$(look_of_theme "$1")
-  [[ -n $owner && -n $(dressed_field "$1" look) ]] || return 0
-  src=$(dressed_field "$1" source)
-  echo " (dressed theme of the $owner look${src:+, made from $src$([[ -d $themes_dir/$src ]] || echo ' - not installed')})"
+  dressed_info "$1" || return 0
+  echo " (dressed theme of the $D_owner look${D_src:+, made from $D_src$([[ -d $themes_dir/$D_src ]] || echo ' - not installed')})"
 }
 
 cmd_status() {
   local name current prev state line
+  if (($#)); then
+    [[ $1 == --json && $# == 1 ]] || die "status takes only --json."
+    status_json
+    return
+  fi
   current=$(state_get .current)
   prev=$(state_get .previousTheme)
   if [[ -f $state_file && -n $current ]]; then say "look: $current (your earlier theme: ${prev:-unknown})"
@@ -516,6 +526,34 @@ cmd_status() {
       while read -r line; do echo "    ${line/ ours/ (set up by the look)}"; done < <(extras_status)
     fi
   done < <(all_looks)
+}
+
+# status --json: the same facts as the text, from the same functions, as one JSON object on stdout.
+status_json() {
+  local name current active info looks=() statuses=''
+  current=$(state_get .current)
+  active=$(active_theme)
+  info='{"dressed": false, "look": null, "source": null, "sourceInstalled": null}'
+  if dressed_info "$active"; then
+    info=$(jq -n --arg l "$D_owner" --arg s "$D_src" --argjson i "$([[ -d $themes_dir/$D_src ]] && echo true || echo false)" \
+      '{dressed: true, look: $l, source: (if $s == "" then null else $s end), sourceInstalled: (if $s == "" then null else $i end)}')
+  fi
+  while read -r name; do
+    load_look "$name" || continue
+    statuses=
+    if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
+    looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
+      --argjson available "$(m '.extras.available // []')" '
+      ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
+      | {name: $name, title: $title, installState: $state, extras: [$available[] | . as $e
+          | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
+          | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"),
+             description: ($e.description // ""), default: ($e.default // false)}]}')")
+  done < <(all_looks)
+  printf '%s\n' "${looks[@]:-}" | jq -s --arg look "$(current_look)" --arg prev "$(state_get '.previousTheme // ""')" --arg active "$active" \
+    --argjson switched "$([[ -f $state_file && -n $current ]] && echo true || echo false)" --argjson info "$info" '
+    {look: $look, switched: $switched, previousTheme: (if $prev == "" then null else $prev end),
+     activeTheme: (if $active == "" then null else $active end), activeThemeInfo: $info, looks: .}'
 }
 
 # parse the options shared by set and install
@@ -888,7 +926,7 @@ case ${1:-} in
   dress) shift; dress_cmd dress "$@" ;;
   accent) shift; dress_cmd accent "$@" ;;
   list) cmd_list ;;
-  status) cmd_status ;;
+  status) shift; cmd_status "$@" ;;
   set) shift; cmd_set "$@" ;;
   install) shift; cmd_install "$@" ;;
   remove) shift; cmd_remove "$@" ;;

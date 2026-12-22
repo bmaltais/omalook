@@ -1,0 +1,8 @@
+omalook: look: one (your earlier theme: tokyo-night)
+omalook: active theme: one
+  one: installed
+    alpha on (set up by the look)
+    beta on (set up by the look)
+    gamma off
+  plain: missing
+  two: missing

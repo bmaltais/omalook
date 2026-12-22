@@ -50,6 +50,16 @@ new_home() {
 }
 run() { env -i PATH="$scratch/bin:/usr/bin" HOME="$home" LANG=C.UTF-8 OMALOOK_BUILTIN_DIR="${builtin:-$scratch/builtin}" "$@"; }
 om() { run "$root/omalook" "$@"; }
+# status_pin NAME: the text of `omalook status` is exactly tests/fixtures/status/NAME.want (the JSON is a second view of it)
+status_pin() {
+  om status >"$scratch/status.txt" 2>&1
+  cmp -s "$scratch/status.txt" "$root/tests/fixtures/status/$1.want" || fail "status text changed ($1): $(diff "$root/tests/fixtures/status/$1.want" "$scratch/status.txt")"
+}
+# status_json: omalook status --json is one JSON object on stdout and nothing on stderr
+status_json() {
+  om status --json >"$scratch/status.json" 2>"$scratch/status.err"; local rc=$?
+  { [[ $rc == 0 && ! -s $scratch/status.err ]] && jq -e 'type == "object"' "$scratch/status.json" >/dev/null; } || fail "status --json: exit $rc, stderr $(cat "$scratch/status.err"), stdout $(cat "$scratch/status.json")"
+}
 ompty() { local answer=$1; shift; run python3 -I "$root/tests/pty-answer.py" "$answer" "$root/omalook" "$@"; }
 active() { cat "$home/.local/state/omarchy/current/theme.name"; }
 calls() { cat "$home/calls" 2>/dev/null || true; }
@@ -182,9 +192,21 @@ om set nope >"$scratch/out" 2>&1 && fail "unknown look: succeeded"
 grep -q 'Known looks: one plain two, stock' "$scratch/out" || fail "unknown look: does not list the known looks: $(cat "$scratch/out")"
 om list >"$scratch/out" 2>&1
 grep -qE '^one +missing' "$scratch/out" || fail "list: one is not shown as missing"
+status_pin fresh
+status_json
+jq -e '.look == "stock" and .switched == false and .previousTheme == null and .activeTheme == "tokyo-night" and ([.looks[].installState] | all(. == "missing" or . == "installed"))' "$scratch/status.json" >/dev/null || fail "status --json: a fresh desktop: $(cat "$scratch/status.json")"
 om set one --yes >/dev/null 2>&1
 om status >"$scratch/out" 2>&1
 for want in 'look: one' 'alpha on' 'gamma off'; do grep -q "$want" "$scratch/out" || fail "status: no '$want'"; done
+status_pin info
+status_json
+jq -e '.look == "one" and .switched == true and .previousTheme == "tokyo-night" and .activeTheme == "one" and .activeThemeInfo == {dressed: false, look: null, source: null, sourceInstalled: null}' "$scratch/status.json" >/dev/null || fail "status --json: top level: $(cat "$scratch/status.json")"
+jq -e '[.looks[].name] == ["one", "plain", "two"] and (.looks[] | select(.name == "one") | .title == "Fake look one" and .installState == "installed")' "$scratch/status.json" >/dev/null || fail "status --json: looks: $(jq -c .looks "$scratch/status.json")"
+jq -e '.looks[] | select(.name == "one") | .extras == [{name: "alpha", state: "on", ours: true, description: "the first extra", default: true}, {name: "beta", state: "on", ours: true, description: "the second extra", default: true}, {name: "gamma", state: "off", ours: false, description: "off unless asked for", default: false}]' "$scratch/status.json" >/dev/null || fail "status --json: one's extras: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
+jq -e '.looks[] | select(.name == "two") | .installState == "missing" and ([.extras[] | .state] == ["off", "off", "off"]) and ([.extras[].ours] == [false, false, false])' "$scratch/status.json" >/dev/null || fail "status --json: an uninstalled look: $(jq -c '.looks[] | select(.name == "two")' "$scratch/status.json")"
+om status --bogus >/dev/null 2>&1 && fail "status: an unknown flag was accepted"
+om status --json --bogus >/dev/null 2>&1 && fail "status: --json with an unknown flag was accepted"
+om status extra >/dev/null 2>&1 && fail "status: a stray argument was accepted"
 om list | grep -qE '^one +installed' || fail "list: one is not shown as installed"
 
 # ---- add: a folder (development), a git URL, and a bad manifest
@@ -317,14 +339,30 @@ mkdir -p "$themes/one-bad" && touch "$themes/one-bad/.one" && echo '{ not json' 
 echo one-frost >"$home/.local/state/omarchy/current/theme.name"
 om status >"$scratch/out" 2>&1
 grep -q 'active theme: one-frost (dressed theme of the one look, made from frost)' "$scratch/out" || { fail "dressed: status does not name the dressed theme and its source"; cat "$scratch/out"; }
+status_pin dressed
+status_json
+jq -e '.look == "one" and .switched == false and .activeTheme == "one-frost" and .activeThemeInfo == {dressed: true, look: "one", source: "frost", sourceInstalled: true}' "$scratch/status.json" >/dev/null || fail "status --json: a dressed active theme: $(cat "$scratch/status.json")"
 echo gone-frost >"$home/.local/state/omarchy/current/theme.name"
 om status 2>&1 | grep -q 'dressed theme of the one look, made from nowhere - not installed' || fail "dressed: status does not say the source is gone"
+status_pin dressed-gone
+status_json
+jq -e '.activeThemeInfo == {dressed: true, look: "one", source: "nowhere", sourceInstalled: false}' "$scratch/status.json" >/dev/null || fail "status --json: a dressed theme with no source: $(jq -c .activeThemeInfo "$scratch/status.json")"
 for t in stray-frost other-frost own-theme; do
   echo "$t" >"$home/.local/state/omarchy/current/theme.name"
   om status 2>&1 | grep -q 'dressed theme' && fail "dressed: $t was claimed by a look"
 done
 echo one-bad >"$home/.local/state/omarchy/current/theme.name"
 om status 2>&1 | grep -q 'active theme: one-bad$' || fail "dressed: a corrupt .dressed is not ignored"
+status_pin dressed-bad
+status_json
+jq -e '.activeTheme == "one-bad" and .activeThemeInfo.dressed == false' "$scratch/status.json" >/dev/null || fail "status --json: a corrupt .dressed: $(jq -c .activeThemeInfo "$scratch/status.json")"
+# a theme name with spaces, quotes and a backslash arrives exact
+odd='Tokyo Night "x" \ y'
+dress "$odd" one "frost bite" .one
+echo "$odd" >"$home/.local/state/omarchy/current/theme.name"
+status_json
+jq -e --arg t "$odd" '.activeTheme == $t and .activeThemeInfo == {dressed: true, look: "one", source: "frost bite", sourceInstalled: false}' "$scratch/status.json" >/dev/null || fail "status --json: an odd theme name: $(cat "$scratch/status.json")"
+rm -rf "${themes:?}/$odd"
 
 # set stock from a dressed theme with no state (omalook never ran): back to the source, not a look's record or the default
 echo one-frost >"$home/.local/state/omarchy/current/theme.name"
@@ -588,6 +626,14 @@ rm -f "$home/dresscalls"
 for a in --list --refresh-modules; do om dress "$a" >/dev/null 2>&1 || fail "dress $a failed"; done
 om dress --remove sleighride >/dev/null 2>&1 || fail "dress --remove failed"
 [[ $(dcalls) == $'dress:one:1\n--list\ndress:one:1\n--refresh-modules\ndress:one:2\n--remove\nsleighride' ]] || fail "dress --list/--refresh-modules/--remove: the look got: $(dcalls)"
+rm -f "$home/dresscalls"
+rm -f "$home/dresscalls"
+om dress --list --json >"$scratch/out" 2>&1 || fail "dress --list --json failed"
+[[ $(dcalls) == $'dress:one:2\n--list\n--json' ]] || fail "dress --list --json: the look got: $(dcalls)"
+[[ $(<"$scratch/out") == *"one dress ran in one"* ]] || fail "dress --list --json: not run in the look: $(cat "$scratch/out")"
+rm -f "$home/dresscalls"
+om accent --status --json >/dev/null 2>&1 || fail "accent --status --json failed"
+[[ $(dcalls) == $'accent:one:2\n--status\n--json' ]] || fail "accent --status --json: the look got: $(dcalls)"
 rm -f "$home/dresscalls"
 for a in '#e81123' --from-wallpaper --reset --status; do om accent "$a" >/dev/null 2>&1 || fail "accent $a failed"; done
 [[ $(dcalls) == $'accent:one:1\n\\#e81123\naccent:one:1\n--from-wallpaper\naccent:one:1\n--reset\naccent:one:1\n--status' ]] || fail "accent: the look got: $(dcalls)"
