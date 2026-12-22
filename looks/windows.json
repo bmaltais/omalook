@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "0290713487ea344a4ada073d009a43de2f64b67f"
+    "commit": "fc3194332853b414cb265100a611581d534e7db4"
   },
   "install": [
     "./install.sh",
@@ -42,7 +42,7 @@
       {
         "name": "switcher",
         "description": "Windows-style Alt+Tab window switcher plugin",
-        "default": false
+        "default": true
       }
     ]
   }
