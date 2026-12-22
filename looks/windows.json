@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "5f63a12b3207b0b509f1d68cd2f0f4ee509323c8"
+    "commit": "a487eb087bf29f9346ed2ebc96affbefb64d957f"
   },
   "install": [
     "./install.sh",
@@ -19,6 +19,14 @@
     "./uninstall.sh"
   ],
   "previousState": "extras",
+  "dress": {
+    "command": [
+      "./dress"
+    ],
+    "accentCommand": [
+      "./accent"
+    ]
+  },
   "extras": {
     "command": [
       "./extras"
@@ -53,6 +61,11 @@
         "name": "switcher",
         "description": "Windows-style Alt+Tab window switcher plugin",
         "default": true
+      },
+      {
+        "name": "redress",
+        "description": "keep the Windows look when you pick a plain theme in Omarchy's picker: it is dressed (./dress) and windows-THEME is set (a theme-set hook; opt in)",
+        "default": false
       }
     ]
   }
