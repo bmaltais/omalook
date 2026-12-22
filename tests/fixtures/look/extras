@@ -1,6 +1,8 @@
 #!/bin/bash
 # fake extras: one file per extra under $HOME/fake/@NAME@. FAKE_FAIL=NAME makes `on NAME` fail; FAKE_STUCK=NAME makes it
-# succeed without turning on (like a taskbar with no StartBar entry).
+# succeed without turning on (like a taskbar with no StartBar entry). An extra turned on by `on` holds a record ("ours"):
+# one that is just a file made by hand (the owner's own) is reported as plain "on". previous-theme prints
+# $HOME/fake/@NAME@-previous-theme, when there is one.
 set -eu
 dir=$HOME/fake/@NAME@
 mkdir -p "$dir"
@@ -9,10 +11,13 @@ shift
 case $action in
   on) for n in "$@"; do
         [[ ${FAKE_FAIL:-} == "$n" ]] && exit 1
-        [[ ${FAKE_STUCK:-} == "$n" ]] || touch "$dir/$n"
+        [[ ${FAKE_STUCK:-} == "$n" ]] || echo ours >"$dir/$n"
         echo "@NAME@ on $n" >>"$HOME/calls"
       done ;;
   off) for n in "$@"; do rm -f "$dir/$n"; echo "@NAME@ off $n" >>"$HOME/calls"; done ;;
-  status) for n in alpha beta gamma; do if [[ -f $dir/$n ]]; then echo "$n on"; else echo "$n off"; fi; done ;;
+  status) for n in alpha beta gamma; do
+        if [[ ! -f $dir/$n ]]; then echo "$n off"; elif grep -qx ours "$dir/$n"; then echo "$n on ours"; else echo "$n on"; fi
+      done ;;
+  previous-theme) cat "$HOME/fake/@NAME@-previous-theme" 2>/dev/null || true ;;
   *) exit 2 ;;
 esac

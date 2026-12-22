@@ -26,8 +26,9 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook add PATH\|GIT-URL [--commit SHA]` | Register a look from its `omalook.json`. |
 | `omalook validate PATH\|FILE` | Check a look's `omalook.json`. |
 
-Put `omalook` on your `PATH` (`ln -s ~/github/omalook/omalook ~/.local/bin/omalook`). `windows` and `macos` are known
-out of the box (`looks/`); `omalook add` registers more.
+Put `omalook` on your `PATH` with `./install.sh` (a symlink `~/.local/bin/omalook` to this folder's script; it refuses a
+file or link of that name that is not its own, and `./install.sh --uninstall` removes the link). `windows` and `macos` are
+known out of the box (`looks/`); `omalook add` registers more.
 
 ## What `set` does
 
@@ -46,16 +47,29 @@ out of the box (`looks/`); `omalook add` registers more.
    A look from a git URL is cloned to `~/.local/share/omalook/looks/NAME` at its pinned commit, and the commit is
    checked after checkout. If the clone fails (offline, a private repo you are not signed in for: `gh auth login &&
    gh auth setup-git`) nothing is changed and it says so.
-4. **Your earlier theme is recorded once**, at the first switch (`~/.local/state/omalook/state.json`). A second switch
-   never records a look's own theme as the original.
+4. **Your earlier theme is recorded once**, at the first switch (`~/.local/state/omalook/state.json`), and announced:
+   `your earlier theme: retro-82 (…)`. A second switch never records a look's own theme as the original. When the
+   active theme at the first switch is itself a look's (you installed Omadows before omalook existed), it is not your
+   theme: omalook asks that look for the theme it recorded at its install (`extras previous-theme`), and follows the
+   chain (omadows → glassy → retro-82) until a theme that no look owns. A loop, or a look that records nothing, ends in
+   Omarchy's default theme (`omarchy-theme-default`), and the output says so.
 5. **Extras:** every extra omalook turned on for another look (or that this look no longer wants) goes off; the look's
    extras go on (the manifest's defaults, or `--extras`). Each extra records and restores its own earlier values (the
-   workspace layout, StartBar's keys, your GTK theme). An extra that was **already on** when omalook looked is yours:
-   it is left alone, and `stock` does not turn it off. One that fails to turn on is reported and the rest go on.
+   workspace layout, StartBar's keys, your GTK theme). Who turned an extra on decides whose it is:
+   - **on, and the look holds a record of your earlier value** (`NAME on ours`: Omadows' `previous-layout`, `taskbar.json`,
+     `appearance/` and hook, the plugin folder with the look's marker): the look's, even when its own installer did it
+     before omalook existed. omalook manages it: `set` of another look and `stock` turn it off, and the earlier value
+     comes back.
+   - **on, with no such record** (`NAME on`: your own floating layout): yours. It is left alone, and `stock` does not
+     turn it off.
+
+   One that fails to turn on is reported and the rest go on.
 6. `omarchy theme set` with the look's dark or light theme: `--mode`, else the mode of the current theme.
 
-`stock` turns the extras it manages off first, then sets your earlier theme, then forgets the state. If setting the
-theme fails the state stays, so `omalook set stock` can be run again.
+`stock` turns the extras it manages off first, then sets your earlier theme and says which and why
+(`switching back to retro-82 (…)`), then forgets the state. If setting the theme fails the state stays, so
+`omalook set stock` can be run again. With no state at all (an older omalook forgot it) but a look's theme active,
+`stock` works the earlier theme out the same way. A second `stock` finds nothing to do.
 
 ## A look: `omalook.json`
 
@@ -74,14 +88,20 @@ one) and is registered by `omalook add`.
   "uninstall": ["./uninstall.sh"],
   "previousState": "extras",               // each extra records and restores its own earlier values
   "extras": {
-    "command": ["./extras"],               // extras on|off NAME... and extras status ("NAME on|off" per line)
+    "command": ["./extras"],               // extras on|off NAME..., status, previous-theme (below)
     "available": [{"name": "floating", "description": "…", "default": true}]
   }
 }
 ```
 
 (The comments above are explanation; the file is plain JSON.) The commands are relative to the repo, run from its
-folder. A look is code that runs as you: add only sources you trust. The prompt shows the source and commit first.
+folder. The extras command answers two things beyond `on` and `off NAME...`:
+
+- `status`: one line per extra, `NAME off`, `NAME on ours` (on, and the look holds a record of your earlier value) or
+  `NAME on` (on, with no such record: not the look's). A look that never says `ours` has every extra that is on
+  counted as yours.
+- `previous-theme`: the one theme the look's installer recorded as the one to go back to (nothing if none). Used to
+  find your own theme when a look's theme is active at the first switch. A look is code that runs as you: add only sources you trust. The prompt shows the source and commit first.
 
 The **commit pin is not in the manifest** (a commit cannot name itself). It lives in the entry omalook keeps: built-ins in
 `looks/NAME.json` (made by `scripts/pin NAME REPO`), your own in `~/.local/share/omalook/registry/NAME.json` (made by
@@ -106,8 +126,12 @@ Nothing else of yours is touched except through a look's own installer and extra
 pinned commit when those sit in `~/github`), and `tests/omalook.sh`: fake looks, a scratch `HOME`, a stub `omarchy`,
 prompts answered through a real pty. It covers set on an installed look, on a missing look answering n and y, `--yes`,
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
-failures, an owner's extra left alone, a failing extra, `add`, and `remove`. It never touches your home and never runs
-`omarchy theme set` for real.
+failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
+look that records nothing), looks' own extras adopted, `install.sh`. `tests/owner-situation.sh` replays the
+real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its
+own installers, `add`, `set windows`, `set macos`, `set windows`, `set stock` ends on the original theme with every
+value back, a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.
+It never touches your home and never runs `omarchy theme set` for real.
 
 ## Licence
 

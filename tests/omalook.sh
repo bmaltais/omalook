@@ -51,7 +51,7 @@ om() { run "$root/omalook" "$@"; }
 ompty() { local answer=$1; shift; run python3 -I "$root/tests/pty-answer.py" "$answer" "$root/omalook" "$@"; }
 active() { cat "$home/.local/state/omarchy/current/theme.name"; }
 calls() { cat "$home/calls" 2>/dev/null || true; }
-extras_on() { run bash -c "cd '$scratch/repos/$1' && ./extras status" | sed -n 's/ on$//p' | tr '\n' ' '; }
+extras_on() { run bash -c "cd '$scratch/repos/$1' && ./extras status" | sed -n 's/ on\( ours\)\{0,1\}$//p' | tr '\n' ' '; }
 st() { jq -c "$1" "$state"; }
 
 # ---- set on an installed look: extras on (defaults only), the theme, the earlier theme recorded
@@ -221,6 +221,94 @@ om remove one </dev/null >/dev/null 2>&1; rc=$?
 om remove one --yes >"$scratch/out" 2>&1 || { fail "remove --yes failed"; cat "$scratch/out"; }
 [[ ! -e $themes/one && ! -e $themes/one-light && $(active) == tokyo-night && ! -e $state ]] || fail "remove: theme $(active), files left"
 [[ -e $home/.local/share/omalook/looks/one ]] || fail "remove: deleted the source"
+
+# ---- the owner's situation: a look's theme is active from before omalook, and its extras were turned on by the look's own
+# installer. The earlier theme is found through the looks' own records (one -> two -> nord); every extra the looks hold a
+# record of goes back off at stock; an extra with no record is left alone.
+cat >"$scratch/bin/omarchy-theme-default" <<'STUB'
+#!/bin/bash
+echo "Tokyo Night"
+STUB
+chmod +x "$scratch/bin/omarchy-theme-default"
+new_home chain one
+run "$scratch/repos/one/install.sh" --files-only
+run "$scratch/repos/two/install.sh" --files-only
+mkdir -p "$home/fake/one" "$home/fake/two"
+echo two >"$home/fake/one-previous-theme"
+echo nord >"$home/fake/two-previous-theme"
+echo ours >"$home/fake/one/alpha" && echo ours >"$home/fake/one/beta" && echo ours >"$home/fake/two/gamma"
+touch "$home/fake/two/alpha"                                  # two's alpha is somebody's own: no record
+om set one >"$scratch/out" 2>&1 || { fail "chain: set failed"; cat "$scratch/out"; }
+[[ $(st .previousTheme) == '"nord"' ]] || fail "chain: recorded $(st .previousTheme), not nord"
+grep -q 'your earlier theme: nord' "$scratch/out" || fail "chain: the earlier theme is not announced"
+[[ $(extras_on two) == "alpha " ]] || fail "chain: two's extras on are '$(extras_on two)' (gamma, the look's, should be off; alpha, the owner's, on)"
+[[ $(extras_on one) == "alpha beta " ]] || fail "chain: one's extras on are '$(extras_on one)'"
+om set two --extras gamma >/dev/null 2>&1 || fail "chain: set two failed"
+om set one >/dev/null 2>&1
+om set stock >"$scratch/out" 2>&1 || fail "chain: stock failed"
+[[ $(active) == nord ]] || fail "chain: stock went to $(active), not nord"
+grep -q 'switching back to nord (' "$scratch/out" || fail "chain: stock does not say why: $(cat "$scratch/out")"
+[[ $(extras_on one) == "" && $(extras_on two) == "alpha " ]] || fail "chain: after stock one='$(extras_on one)' two='$(extras_on two)'"
+[[ -f $themes/one/.one && -f $themes/two/.two && ! -e $state ]] || fail "chain: theme files or state wrong after stock"
+om set stock >"$scratch/out" 2>&1 || fail "chain: second stock failed"
+grep -q 'nothing to restore' "$scratch/out" || fail "chain: a second stock is not harmless: $(cat "$scratch/out")"
+[[ $(active) == nord ]] || fail "chain: a second stock changed the theme to $(active)"
+
+# a state-less stock on a look's theme (the first omalook run that forgot it) finds the same way back
+new_home nostate one
+run "$scratch/repos/one/install.sh" --files-only
+mkdir -p "$home/fake/one" && echo nord >"$home/fake/one-previous-theme" && echo ours >"$home/fake/one/alpha"
+om set stock >"$scratch/out" 2>&1 || { fail "stock with no state failed"; cat "$scratch/out"; }
+[[ $(active) == nord && $(extras_on one) == "" && ! -e $state ]] || fail "stock with no state: theme $(active), extras '$(extras_on one)'"
+
+# a loop, or a look with no record, ends in Omarchy's default theme, and says so
+new_home loop one
+run "$scratch/repos/one/install.sh" --files-only
+run "$scratch/repos/two/install.sh" --files-only
+mkdir -p "$home/fake" && echo two >"$home/fake/one-previous-theme" && echo one >"$home/fake/two-previous-theme"
+om set two >"$scratch/out" 2>&1 || fail "loop: set failed"
+[[ $(st .previousTheme) == '"tokyo-night"' ]] || fail "loop: recorded $(st .previousTheme), not the default tokyo-night"
+grep -q "Omarchy's default theme" "$scratch/out" || fail "loop: the fallback is not announced: $(cat "$scratch/out")"
+om set stock >"$scratch/out" 2>&1
+[[ $(active) == tokyo-night ]] || fail "loop: stock went to $(active)"
+grep -q "switching back to tokyo-night (" "$scratch/out" || fail "loop: stock: $(cat "$scratch/out")"
+new_home norecord one
+run "$scratch/repos/one/install.sh" --files-only
+om set one >/dev/null 2>&1
+[[ $(st .previousTheme) == '"tokyo-night"' ]] || fail "no record: recorded $(st .previousTheme)"
+om set stock >/dev/null 2>&1
+
+# a fresh machine: the active theme is the one to come back to
+new_home fresh nord
+om set one --yes >/dev/null 2>&1
+[[ $(st .previousTheme) == '"nord"' ]] || fail "fresh: recorded $(st .previousTheme)"
+om set stock >/dev/null 2>&1
+[[ $(active) == nord ]] || fail "fresh: stock went to $(active)"
+
+# an older look (extras say only "on"): every extra that is on is the owner's, as before
+new_home legacy
+run "$scratch/repos/one/install.sh" --files-only
+mkdir -p "$home/fake/one" && touch "$home/fake/one/beta"
+om set one >/dev/null 2>&1
+om set stock >/dev/null 2>&1
+[[ $(extras_on one) == "beta " ]] || fail "legacy: stock turned off an extra with no record: '$(extras_on one)'"
+
+# ---- install.sh: a link in ~/.local/bin, refused over somebody else's file, removed only when ours
+new_home inst
+run "$root/install.sh" >"$scratch/out" 2>&1 || { fail "install.sh failed"; cat "$scratch/out"; }
+[[ -L $home/.local/bin/omalook && $(readlink -f "$home/.local/bin/omalook") == "$root/omalook" ]] || fail "install.sh: no link to omalook"
+run "$home/.local/bin/omalook" list >/dev/null 2>&1 || fail "install.sh: the link does not run"
+run "$root/install.sh" >/dev/null 2>&1 || fail "install.sh twice failed"
+run "$root/install.sh" --uninstall >/dev/null 2>&1 || fail "install.sh --uninstall failed"
+[[ ! -e $home/.local/bin/omalook && ! -L $home/.local/bin/omalook ]] || fail "install.sh --uninstall left the link"
+run "$root/install.sh" --uninstall >/dev/null 2>&1 || fail "install.sh --uninstall twice failed"
+echo mine >"$home/.local/bin/omalook"
+run "$root/install.sh" >"$scratch/out" 2>&1 && fail "install.sh replaced a foreign file"
+run "$root/install.sh" --uninstall >/dev/null 2>&1 && fail "install.sh --uninstall removed a foreign file"
+[[ $(cat "$home/.local/bin/omalook") == mine ]] || fail "install.sh changed a foreign file"
+rm -f "$home/.local/bin/omalook" && ln -s /usr/bin/true "$home/.local/bin/omalook"
+run "$root/install.sh" >/dev/null 2>&1 && fail "install.sh replaced a foreign link"
+[[ $(readlink "$home/.local/bin/omalook") == /usr/bin/true ]] || fail "install.sh changed a foreign link"
 
 ((failed == 0)) && echo "omalook tests: ok"
 exit "$failed"
