@@ -41,7 +41,7 @@ Item {
     }
   }
 
-  // ---- windows: a window, a taskbar of centred icons
+  // ---- windows: a window, a full-width taskbar
   Item {
     visible: root.layout === "windows"
     anchors.fill: parent
@@ -57,24 +57,32 @@ Item {
         color: root.mix(root.surface, root.fg, 0.1)
       }
     }
+    // The taskbar: full width, flush with the bottom edge, square, icons centred, a clock on the right
     Rectangle {
-      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.left: parent.left
+      anchors.right: parent.right
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: 5 * root.u
-      width: 64 * root.u; height: 15 * root.u
-      radius: 4 * root.u
+      height: 14 * root.u
       color: root.mix(root.bg, "#000000", 0.55)
       Row {
         anchors.centerIn: parent
         spacing: 5 * root.u
         Repeater {
-          model: 3
+          model: 4
           Rectangle {
             required property int index
             width: 8 * root.u; height: width; radius: 2 * root.u
             color: index === 0 ? root.accent : root.alpha(root.fg, 0.4)
           }
         }
+      }
+      Column {
+        anchors.right: parent.right
+        anchors.rightMargin: 6 * root.u
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 1.5 * root.u
+        Rectangle { width: 14 * root.u; height: 2 * root.u; radius: root.u; color: root.alpha(root.fg, 0.5) }
+        Rectangle { width: 10 * root.u; height: 2 * root.u; radius: root.u; color: root.alpha(root.fg, 0.35); anchors.right: parent.right }
       }
     }
   }
