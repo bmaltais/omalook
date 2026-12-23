@@ -133,7 +133,7 @@ ShellRoot {
     grab("windows-log.png")
     action("extras on", function() { return panel.model.setExtra("switcher", true) }, ["omalook", "extras", "on", "switcher"])
     action("a look that is not installed asks for --yes", function() { return panel.model.setLook("macos") }, ["omalook", "set", "macos", "--yes"])
-    step("the look is macos now", null, null, function() { check(panel.model.status.look === "macos" && !panel.model.canDress, "macos can dress nothing") })
+    step("the look is macos now", null, null, function() { check(panel.model.status.look === "macos" && panel.model.canDress, "macos can dress, as omatosh reports now") })
     action("an installed look needs no --yes", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
     action("stock", function() { return panel.model.setLook("stock") }, ["omalook", "set", "stock"])
     action("back to windows", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
@@ -218,8 +218,8 @@ ShellRoot {
     step("open", function() { panel.shown = true }, root.ready, function() {
       var m = panel.model
       check(m.status.look === "macos" && m.lookInstalled, "the current look is macos")
-      check(!m.canDress && !m.canAccent, "macos can neither dress nor set an accent")
-      check(m.dressed.length === 0 && m.available.length === 0 && m.accent === null, "nothing of them was read")
+      check(m.canDress && m.canAccent, "macos can dress and set an accent, as omatosh reports now")
+      check(m.dressed.length > 0 && m.available.length > 0 && m.accent !== null, "its dressed themes, available themes and accent were read")
     })
     grab("macos.png")
   }

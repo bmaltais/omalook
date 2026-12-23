@@ -21,7 +21,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `managed` (omalook turned it on, or the look holds a record of it: `extras off` may turn it off), `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
+| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `label` and `tagline` (plain words for a panel, from the manifest's optional `label` and `tagline`; they fall back to `title` and `""`, and exist for a look that is not installed too), `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `ownThemes` (`{dark, light}`, each `{name, palette}` read from the installed theme's `colors.toml`, or `null` when the look is not installed; `palette` is `{background, surface, foreground, accent, colors: [red, yellow, green, cyan, blue, magenta]}`, a missing key `null`, the whole palette `null` with no readable file), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `managed` (omalook turned it on, or the look holds a record of it: `extras off` may turn it off), `description`, `default`, `label` and `summary` (plain words, from the extra's optional `label` and `summary`; they fall back to its name and `description`); the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
@@ -111,7 +111,9 @@ omalook dress frost --light --accent '#e81123'
 omalook dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress, switch
 omalook dress --install URL --no-switch      # install and dress, print the command to switch
 omalook dress --list                         # the dressed themes
-omalook dress --list --json                  # the same as JSON, for a panel (the look's own flag, passed through)
+omalook dress --list --json                  # the same as JSON, for a panel (the look's own flag; omalook adds preview and palette)
+omalook dress --available --json             # the themes that could be dressed, as JSON (preview, palette, dressedAs, active added)
+omalook dress frost --use                    # dress frost (or keep a fresh copy), then `omarchy theme set` it: one command, one status
 omalook dress --remove frost
 omalook dress --refresh-modules
 omalook accent '#e81123'                     # also --from-wallpaper [FILE], --reset, --status
@@ -126,6 +128,21 @@ look's). `--look NAME` is omalook's: it picks the look (default: the current loo
 required) and is not passed on. The command's exit status is omalook's. When the look has no `dress` key, omalook says so
 and runs nothing: the macOS look cannot dress themes until omatosh gets its own `./dress`. When the look's pin
 predates its `dress` command, omalook says that too; bump the pin (`scripts/pin`).
+
+Three cases are omalook's own, for the settings panel; the look's other output is passed through as it is:
+
+- `dress --list --json` and `dress --available --json` (when the look prints a JSON array of records with a `name`) come back
+  with `preview` and `palette` added to each record. `preview` is the real path of a regular, not linked, `preview.png`,
+  `preview.jpg` or `preview.webp` in the theme's folder (`~/.config/omarchy/themes/NAME`, for `--available` then
+  `$OMARCHY_PATH/themes/NAME`, then `/usr/share/omarchy/themes/NAME`), or `null`; for `--list` a dressed folder whose picture
+  is only a link falls back to its source theme's. `palette` is read from that folder's `colors.toml` (as in `status --json`),
+  or `null`. `--available` records also get `dressedAs` (the dressed theme made from it, from the look's own `--list`, when
+  `dressed` is true, else `null`) and `active` (the active theme is the record's name or its `dressedAs`). Any other output,
+  an array without names, or a failure leaves the look's output exactly as it was; the exit status is the look's.
+- `dress THEME --use [--light|--dark] [--accent COLOUR]` dresses THEME, then runs `omarchy theme set` on the dressed theme the
+  look's `dress --list --json` names (the record whose `source` is THEME). With no flag and a dressed copy whose
+  `sourceUpdated` is false, the dressing is skipped. One command, one status: each failing step is named on stderr, and
+  nothing is switched when the dressing fails.
 
 ## Extras, one at a time
 
@@ -242,6 +259,8 @@ one) and is registered by `omalook add`.
   "schemaVersion": 1,
   "name": "windows",                       // what you type; lowercase, not "stock"
   "title": "Windows 11 look (omadows)",
+  "label": "Windows 11",                   // optional, for a panel: the look's plain name
+  "tagline": "Taskbar at the bottom, Start menu, snapping",   // optional, one line for a panel
   "marker": ".omadows",                    // the file every installed theme folder of the look carries
   "themes": {"dark": "omadows", "light": "omadows-light"},
   "source": {"git": "https://github.com/bmaltais/omadows"},
@@ -254,7 +273,8 @@ one) and is registered by `omalook add`.
   },
   "extras": {
     "command": ["./extras"],               // extras on|off NAME..., status, previous-theme (below)
-    "available": [{"name": "floating", "description": "…", "default": true}]
+    "available": [{"name": "floating", "description": "…", "default": true,
+                   "label": "Floating windows", "summary": "One plain sentence"}]   // label and summary are optional, for a panel
   }
 }
 ```

@@ -14,8 +14,8 @@
       "name": "macos",
       "title": "macOS look (omatosh, Glassy)",
       "installState": "installed",
-      "dress": false,
-      "accent": false,
+      "dress": true,
+      "accent": true,
       "themes": {
         "dark": "glassy",
         "light": "glassy-light"
@@ -31,9 +31,49 @@
           "ours": false,
           "description": "the Glassy settings panel, an icon on the bar",
           "default": true,
-          "managed": false
+          "managed": false,
+          "label": "Glassy settings",
+          "summary": "A settings icon on the bar that opens a small window to change the look."
         }
-      ]
+      ],
+      "label": "macOS",
+      "tagline": "Menu bar on top, dock, rounded glass",
+      "ownThemes": {
+        "dark": {
+          "name": "glassy",
+          "palette": {
+            "background": "#202020",
+            "surface": "#2b2b2b",
+            "foreground": "#f3f3f3",
+            "accent": "#e85260",
+            "colors": [
+              "#f1707b",
+              "#f5c342",
+              "#6ccb5f",
+              "#4cc9d6",
+              "#4aa3f0",
+              "#c58af0"
+            ]
+          }
+        },
+        "light": {
+          "name": "glassy-light",
+          "palette": {
+            "background": "#f3f3f3",
+            "surface": "#ffffff",
+            "foreground": "#1b1b1b",
+            "accent": "#87121d",
+            "colors": [
+              "#c42b1c",
+              "#9d5d00",
+              "#0f7b0f",
+              "#0e7c86",
+              "#005fb8",
+              "#881798"
+            ]
+          }
+        }
+      }
     },
     {
       "name": "windows",
@@ -56,7 +96,9 @@
           "ours": true,
           "description": "new windows float, with titlebars, drag and snap",
           "default": true,
-          "managed": true
+          "managed": true,
+          "label": "Floating windows",
+          "summary": "New windows float with a title bar, and you can drag them and snap them to the edges."
         },
         {
           "name": "taskbar",
@@ -64,7 +106,9 @@
           "ours": false,
           "description": "StartBar set up like the Windows 11 taskbar",
           "default": true,
-          "managed": false
+          "managed": false,
+          "label": "Taskbar",
+          "summary": "A bar along the bottom with a Start button, pinned apps and a clock, like the Windows 11 taskbar."
         },
         {
           "name": "topbar",
@@ -72,7 +116,9 @@
           "ours": false,
           "managed": true,
           "description": "Omarchy's top bar loses the icons that StartBar shows (a look that never says ours)",
-          "default": true
+          "default": true,
+          "label": "Tidy top bar",
+          "summary": "The top bar drops the network, sound and tray icons that the taskbar already shows."
         },
         {
           "name": "switcher",
@@ -80,9 +126,49 @@
           "ours": false,
           "description": "Windows-style Alt+Tab window switcher plugin",
           "default": true,
-          "managed": false
+          "managed": false,
+          "label": "Alt+Tab switcher",
+          "summary": "Alt+Tab shows a Windows-style strip of your open windows to flip through."
         }
-      ]
+      ],
+      "label": "Windows 11",
+      "tagline": "Taskbar at the bottom, Start menu, snapping",
+      "ownThemes": {
+        "dark": {
+          "name": "omadows",
+          "palette": {
+            "background": "#202020",
+            "surface": "#2b2b2b",
+            "foreground": "#f3f3f3",
+            "accent": "#e85260",
+            "colors": [
+              "#f1707b",
+              "#f5c342",
+              "#6ccb5f",
+              "#4cc9d6",
+              "#4aa3f0",
+              "#c58af0"
+            ]
+          }
+        },
+        "light": {
+          "name": "omadows-light",
+          "palette": {
+            "background": "#f3f3f3",
+            "surface": "#ffffff",
+            "foreground": "#1b1b1b",
+            "accent": "#87121d",
+            "colors": [
+              "#c42b1c",
+              "#9d5d00",
+              "#0f7b0f",
+              "#0e7c86",
+              "#005fb8",
+              "#881798"
+            ]
+          }
+        }
+      }
     }
   ]
 }

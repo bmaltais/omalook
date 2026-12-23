@@ -48,7 +48,7 @@ mk_look() {
     sed -e "s/@NAME@/$name/g" -e "s#@URL@#file://$repo#g" "$root/tests/fixtures/look/$f" >"$repo/$f"
   done
   chmod +x "$repo/install.sh" "$repo/uninstall.sh" "$repo/extras" "$repo/dress" "$repo/accent"
-  if [[ ${2:-} == nodress ]]; then jq 'del(.dress)' "$repo/omalook.json" >"$repo/omalook.json.new" && mv "$repo/omalook.json.new" "$repo/omalook.json"; fi
+  if [[ ${2:-} == nodress ]]; then jq 'del(.dress, .label, .tagline, (.extras.available[] | .label, .summary))' "$repo/omalook.json" >"$repo/omalook.json.new" && mv "$repo/omalook.json.new" "$repo/omalook.json"; fi
   git -C "$repo" init -q -b main && git -C "$repo" add -A && git -C "$repo" commit -q -m "$name"
   OMALOOK_BUILTIN_DIR=$scratch/builtin "$root/scripts/pin" "$name" "$repo" >/dev/null
 }
@@ -219,7 +219,7 @@ status_pin info
 status_json
 jq -e '.look == "one" and .switched == true and .previousTheme == "tokyo-night" and .activeTheme == "one" and .activeThemeInfo == {dressed: false, look: null, source: null, sourceInstalled: null}' "$scratch/status.json" >/dev/null || fail "status --json: top level: $(cat "$scratch/status.json")"
 jq -e '[.looks[].name] == ["one", "plain", "two"] and (.looks[] | select(.name == "one") | .title == "Fake look one" and .installState == "installed")' "$scratch/status.json" >/dev/null || fail "status --json: looks: $(jq -c .looks "$scratch/status.json")"
-jq -e '.looks[] | select(.name == "one") | .extras == [{name: "alpha", state: "on", ours: true, managed: true, description: "the first extra", default: true}, {name: "beta", state: "on", ours: true, managed: true, description: "the second extra", default: true}, {name: "gamma", state: "off", ours: false, managed: false, description: "off unless asked for", default: false}]' "$scratch/status.json" >/dev/null || fail "status --json: one's extras: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
+jq -e '.looks[] | select(.name == "one") | .extras == [{name: "alpha", state: "on", ours: true, managed: true, description: "the first extra", default: true, label: "Alpha thing", summary: "Does the first thing."}, {name: "beta", state: "on", ours: true, managed: true, description: "the second extra", default: true, label: "beta", summary: "the second extra"}, {name: "gamma", state: "off", ours: false, managed: false, description: "off unless asked for", default: false, label: "gamma", summary: "off unless asked for"}]' "$scratch/status.json" >/dev/null || fail "status --json: one's extras: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
 jq -e '.looks[] | select(.name == "two") | .installState == "missing" and ([.extras[] | .state] == ["off", "off", "off"]) and ([.extras[].ours] == [false, false, false])' "$scratch/status.json" >/dev/null || fail "status --json: an uninstalled look: $(jq -c '.looks[] | select(.name == "two")' "$scratch/status.json")"
 om status --bogus >/dev/null 2>&1 && fail "status: an unknown flag was accepted"
 om status --json --bogus >/dev/null 2>&1 && fail "status: --json with an unknown flag was accepted"
@@ -723,6 +723,146 @@ new_home sj
 status_json
 jq -e '(.looks[] | select(.name == "one") | .dress == true and .accent == true and .themes == {dark: "one", light: "one-light"} and (.source.git | startswith("file://")) and (.source.commit | test("^[0-9a-f]{40}$")))
   and (.looks[] | select(.name == "plain") | .dress == false and .accent == false)' "$scratch/status.json" >/dev/null || fail "status --json: dress, accent, themes, source: $(jq -c '.looks' "$scratch/status.json")"
+
+# ---- status --json for a panel: label, tagline (from the manifest, or the title and nothing), ownThemes from colors.toml, extras label and summary
+new_home pd
+status_json
+jq -e '(.looks[] | select(.name == "two") | .label == "Fake two OS" and .tagline == "Plain words about two" and .ownThemes == null and .installState == "missing")
+  and (.looks[] | select(.name == "plain") | .label == "Fake look plain" and .tagline == "" and .ownThemes == null
+       and ([.extras[] | .label == .name and .summary == .description] | all))' "$scratch/status.json" >/dev/null || fail "status --json: label, tagline of a look that is not installed: $(jq -c .looks "$scratch/status.json")"
+run "$scratch/repos/one/install.sh" --files-only
+status_json
+jq -e '.looks[] | select(.name == "one") | .ownThemes == {dark: {name: "one", palette: {background: null, surface: null, foreground: null, accent: null, colors: [null, null, null, null, null, null]}},
+  light: {name: "one-light", palette: {background: null, surface: null, foreground: null, accent: null, colors: [null, null, null, null, null, null]}}}' "$scratch/status.json" >/dev/null || fail "status --json: ownThemes with a bare colors.toml: $(jq -c '.looks[] | select(.name == "one") | .ownThemes' "$scratch/status.json")"
+cat >"$themes/one/colors.toml" <<'TOML'
+mode = "dark"
+# a comment
+accent = "#E85260"
+background = "#202020"   # trailing comment
+lighter_background = '#2b2b2b'
+dark_background = "#1c1c1c"
+foreground = F3F3F3
+red = "#f1707b"
+color3 = "#f5c342"
+green = "not a colour"
+cyan = "$(touch pwned)"
+blue = "#4aa3f0"
+magenta = "#c58af0"
+TOML
+status_json
+jq -e '.looks[] | select(.name == "one") | .ownThemes.dark.palette == {background: "#202020", surface: "#2b2b2b", foreground: "#f3f3f3", accent: "#e85260",
+  colors: ["#f1707b", "#f5c342", null, null, "#4aa3f0", "#c58af0"]}' "$scratch/status.json" >/dev/null || fail "status --json: palette parsing: $(jq -c '.looks[] | select(.name == "one") | .ownThemes.dark' "$scratch/status.json")"
+[[ ! -e pwned && ! -e $home/pwned && ! -e $themes/one/pwned ]] || fail "status --json: a colors.toml value was run"
+rm "$themes/one-light/colors.toml"
+status_json
+jq -e '.looks[] | select(.name == "one") | .ownThemes.light == {name: "one-light", palette: null}' "$scratch/status.json" >/dev/null || fail "status --json: a missing colors.toml is not a null palette: $(jq -c '.looks[] | select(.name == "one") | .ownThemes' "$scratch/status.json")"
+
+# ---- dress --available --json and --list --json: preview and palette added, dressedAs and active on available, the rest passed through
+new_home pe
+run "$scratch/repos/one/install.sh" --files-only
+om set one >/dev/null 2>&1 || fail "enrich: set one failed"
+omarchy_themes=$scratch/omarchy-share/themes
+mkdir -p "$omarchy_themes/frost" "$omarchy_themes/plain" "$themes/my theme" "$themes/one-frost" "$themes/linked" "$themes/one-nord" "$home/elsewhere"
+printf 'accent = "#111111"\nbackground = "#222222"\nred = "#333333"\n' >"$omarchy_themes/frost/colors.toml"
+echo png >"$omarchy_themes/frost/preview.png"
+printf 'accent = "#aaaaaa"\nbackground = "#bbbbbb"\n' >"$themes/my theme/colors.toml"
+echo jpg >"$themes/my theme/preview.jpg"
+echo secret >"$home/elsewhere/secret.png"
+ln -s "$home/elsewhere/secret.png" "$themes/linked/preview.png"
+printf 'accent = "#999999"\n' >"$themes/one-frost/colors.toml"
+ln -s "$omarchy_themes/frost/preview.png" "$themes/one-frost/preview.png"
+cat >"$home/dress-available.json" <<'JSON'
+[{"name":"frost","origin":"omarchy","mode":"dark","dressed":true,"canDress":true,"reason":null},
+ {"name":"my theme","origin":"user","mode":"light","dressed":false,"canDress":true,"reason":null},
+ {"name":"linked","origin":"user","mode":null,"dressed":false,"canDress":true,"reason":null},
+ {"name":"plain","origin":"omarchy","mode":null,"dressed":false,"canDress":true,"reason":null},
+ {"name":"..","origin":"user","mode":null,"dressed":false,"canDress":false,"reason":"odd"}]
+JSON
+cat >"$home/dress-list.json" <<'JSON'
+[{"name":"one-frost","source":"frost","mode":"dark","sourceUpdated":false,"active":false},
+ {"name":"one-nord","source":"ghost","mode":"light","sourceUpdated":true,"active":false}]
+JSON
+echo one-frost >"$home/.local/state/omarchy/current/theme.name"
+run env OMARCHY_PATH="$scratch/omarchy-share" "$root/omalook" dress --available --json >"$scratch/out" 2>"$scratch/err" || fail "enrich: dress --available --json failed: $(cat "$scratch/err")"
+jq -e --arg d "$omarchy_themes" --arg h "$themes" '
+  (.[] | select(.name == "frost")) as $f | (.[] | select(.name == "my theme")) as $m
+  | length == 5 and ($f.preview == $d + "/frost/preview.png") and $f.palette.accent == "#111111" and $f.palette.surface == "#222222" and $f.palette.colors[0] == "#333333"
+  and $f.dressedAs == "one-frost" and $f.active == true and $f.origin == "omarchy" and $f.canDress == true
+  and $m.preview == $h + "/my theme/preview.jpg" and $m.palette.accent == "#aaaaaa" and $m.dressedAs == null and $m.active == false
+  and ((.[] | select(.name == "linked")) | .preview == null and .palette == null)
+  and ((.[] | select(.name == "plain")) | .preview == null and .palette == null)
+  and ((.[] | select(.name == "..")) | .preview == null and .palette == null and .dressedAs == null)' "$scratch/out" >/dev/null || fail "enrich: dress --available --json: $(cat "$scratch/out") $(cat "$scratch/err")"
+echo "my theme" >"$home/.local/state/omarchy/current/theme.name"
+om dress --available --json >"$scratch/out" 2>/dev/null
+jq -e '[.[] | select(.active) | .name] == ["my theme"]' "$scratch/out" >/dev/null || fail "enrich: active is not the active theme's own name: $(jq -c '[.[] | {name, active}]' "$scratch/out")"
+# --list: the dressed folder's own regular picture, else the source theme's; its palette from the dressed folder; the look's fields stay
+run env OMARCHY_PATH="$scratch/omarchy-share" "$root/omalook" dress --list --json >"$scratch/out" 2>"$scratch/err" || fail "enrich: dress --list --json failed"
+jq -e --arg d "$omarchy_themes" '
+  .[0].name == "one-frost" and .[0].source == "frost" and .[0].sourceUpdated == false and .[0].mode == "dark"
+  and .[0].preview == $d + "/frost/preview.png" and .[0].palette.accent == "#999999" and (.[0] | has("dressedAs") | not)' "$scratch/out" >/dev/null || fail "enrich: dress --list --json: $(cat "$scratch/out")"
+jq -e '.[1].name == "one-nord" and .[1].palette == null and .[1].preview == null and .[1].sourceUpdated == true' "$scratch/out" >/dev/null || fail "enrich: dress --list --json, a folder that is not there: $(jq -c '.[1]' "$scratch/out")"
+# output that is not an array of records, and the look's own exit status, pass through
+echo 'not json {' >"$home/dress-list.json"
+om dress --list --json >"$scratch/out" 2>&1 || fail "enrich: non-JSON output failed"
+[[ $(<"$scratch/out") == 'not json {' ]] || fail "enrich: non-JSON output was changed: $(cat "$scratch/out")"
+echo '{"name":"x"}' >"$home/dress-list.json"
+om dress --list --json >"$scratch/out" 2>&1
+[[ $(jq -c . "$scratch/out") == '{"name":"x"}' ]] || fail "enrich: a JSON object (not an array) was changed: $(cat "$scratch/out")"
+echo '[{"source":"x"},{"name":"y"}]' >"$home/dress-list.json"
+om dress --list --json >"$scratch/out" 2>&1
+[[ $(jq -c . "$scratch/out") == '[{"source":"x"},{"name":"y"}]' ]] || fail "enrich: records without a name were changed: $(cat "$scratch/out")"
+run env FAKE_DRESS_EXIT=3 "$root/omalook" dress --list --json >"$scratch/out" 2>&1; rc=$?
+[[ $rc == 3 ]] || fail "enrich: the look's exit status 3 became $rc"
+# without --json nothing is touched: the look's output, byte for byte
+om dress --list >"$scratch/out" 2>&1
+[[ $(<"$scratch/out") == "one dress ran in one" ]] || fail "dress --list without --json was changed: $(cat "$scratch/out")"
+
+# ---- dress THEME --use: dress (or reuse a fresh copy), then omarchy theme set the dressed theme the look's own list names
+new_home use
+run "$scratch/repos/one/install.sh" --files-only
+om set one >/dev/null 2>&1 || fail "use: set one failed"
+: >"$home/calls"
+echo '[{"name":"one-keep","source":"frost","sourceUpdated":false},{"name":"one-old","source":"nord","sourceUpdated":true}]' >"$home/dress-list.json"
+dcalls() { cat "$home/dresscalls" 2>/dev/null || true; }
+rm -f "$home/dresscalls"
+om dress frost --use >"$scratch/out" 2>&1 || fail "use: a fresh dressed theme failed: $(cat "$scratch/out")"
+[[ $(active) == one-keep && $(calls | tail -1) == "theme one-keep" ]] || fail "use: the active theme is $(active), not one-keep"
+[[ $(dcalls | grep -c '^dress:one:1$') == 0 ]] || fail "use: a fresh copy was dressed again: $(dcalls)"
+# a stale copy is dressed again, and the name comes from the list afterwards
+echo '[{"name":"zz-nord","source":"nord","sourceUpdated":true}]' >"$home/dress-list.json"
+echo '[{"name":"zz-nord","source":"nord","sourceUpdated":false}]' >"$home/dress-list.after.json"
+rm -f "$home/dresscalls"
+om dress nord --use >"$scratch/out" 2>&1 || fail "use: a stale dressed theme failed: $(cat "$scratch/out")"
+[[ $(dcalls | grep -c '^dress:one:1$') == 1 && $(dcalls) == *$'\nnord\n'* && $(active) == zz-nord ]] || fail "use: a stale copy was not dressed again, or the theme is $(active): $(dcalls)"
+# a flag asks for a new dressing even when the copy is fresh; the flags reach the look, --use does not
+rm -f "$home/dresscalls"
+om dress nord --use --light --accent '#e81123' >"$scratch/out" 2>&1 || fail "use with flags failed: $(cat "$scratch/out")"
+[[ $(dcalls) == *$'dress:one:4\nnord\n--light\n--accent\n\\#e81123'* ]] || fail "use with flags: the look got: $(dcalls)"
+# a theme with a space in its name
+echo '[]' >"$home/dress-list.json"
+echo '[{"name":"one-my theme","source":"my theme","sourceUpdated":false}]' >"$home/dress-list.after.json"
+om dress 'my theme' --use >"$scratch/out" 2>&1 || fail "use: a name with a space failed: $(cat "$scratch/out")"
+[[ $(active) == "one-my theme" ]] || fail "use: a name with a space: the theme is $(active)"
+# step 1 fails: nothing is switched, the step is named, the look's status is ours
+: >"$home/calls"
+echo '[]' >"$home/dress-list.json"
+rm -f "$home/dress-list.after.json"
+run env FAKE_DRESS_EXIT=3 "$root/omalook" dress nord --use >"$scratch/out" 2>&1; rc=$?
+[[ $rc == 3 && -z $(calls) && $(<"$scratch/out") == *"dressing nord failed"* ]] || fail "use: the dress step failing: exit $rc, calls '$(calls)', out: $(cat "$scratch/out")"
+# the dress step passes, but the look lists nothing made from the theme
+om dress nord --use >"$scratch/out" 2>&1; rc=$?
+[[ $rc != 0 && -z $(calls) && $(<"$scratch/out") == *"lists no dressed theme made from it"* ]] || fail "use: no dressed theme found: exit $rc, calls '$(calls)', out: $(cat "$scratch/out")"
+# step 2 fails: omarchy theme set
+echo '[{"name":"one-nord","source":"nord","sourceUpdated":false}]' >"$home/dress-list.json"
+run env FAIL_THEME=1 "$root/omalook" dress nord --use >"$scratch/out" 2>&1; rc=$?
+[[ $rc != 0 && $(<"$scratch/out") == *"omarchy theme set one-nord failed"* ]] || fail "use: the theme step failing: exit $rc, out: $(cat "$scratch/out")"
+# usage errors change nothing
+: >"$home/calls"
+for bad in "--use" "a b --use" "nord --use --list" "nord --use --json" "nord --use --remove x" "nord --use --all"; do
+  # shellcheck disable=SC2086  # the words are the test
+  om dress $bad >"$scratch/out" 2>&1 && fail "use: accepted: dress $bad"
+done
+[[ -z $(calls) ]] || fail "use: a refused command switched a theme: $(calls)"
 
 # ---- extras on|off: one extra of the current look, by the same rules as set
 new_home ex

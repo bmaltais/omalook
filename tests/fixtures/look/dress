@@ -3,5 +3,12 @@
 # FAKE_DRESS_EXIT is its exit status
 set -u
 { echo "$(basename "$0"):@NAME@:$#"; printf '%q\n' "$@"; } >>"$HOME/dresscalls"
+# --json answers: $HOME/dress-list.json for --list --json and $HOME/dress-available.json for --available --json, when the test wrote
+# them; `dress THEME` (no flag first) then swaps in $HOME/dress-list.after.json, as a real dress makes a dressed theme
+case "$*" in
+  *--list*--json* | *--json*--list*) [[ -f $HOME/dress-list.json ]] && { cat "$HOME/dress-list.json"; exit "${FAKE_DRESS_EXIT:-0}"; } ;;
+  *--available*--json* | *--json*--available*) [[ -f $HOME/dress-available.json ]] && { cat "$HOME/dress-available.json"; exit "${FAKE_DRESS_EXIT:-0}"; } ;;
+esac
 echo "@NAME@ $(basename "$0") ran in $(basename "$PWD")"
+if [[ ${1:-x} != -* && $(basename "$0") == dress && ${FAKE_DRESS_EXIT:-0} == 0 && -f $HOME/dress-list.after.json ]]; then cp "$HOME/dress-list.after.json" "$HOME/dress-list.json"; fi
 exit "${FAKE_DRESS_EXIT:-0}"

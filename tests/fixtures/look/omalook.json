@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "name": "@NAME@",
   "title": "Fake look @NAME@",
+  "label": "Fake @NAME@ OS",
+  "tagline": "Plain words about @NAME@",
   "marker": ".@NAME@",
   "themes": {"dark": "@NAME@", "light": "@NAME@-light"},
   "source": {"git": "@URL@"},
@@ -12,7 +14,7 @@
   "extras": {
     "command": ["./extras"],
     "available": [
-      {"name": "alpha", "description": "the first extra", "default": true},
+      {"name": "alpha", "description": "the first extra", "default": true, "label": "Alpha thing", "summary": "Does the first thing."},
       {"name": "beta", "description": "the second extra", "default": true},
       {"name": "gamma", "description": "off unless asked for", "default": false}
     ]

@@ -5,7 +5,24 @@
     "mode": "dark",
     "dressed": false,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": null,
+    "active": false
   },
   {
     "name": "broken-theme",
@@ -13,7 +30,11 @@
     "mode": null,
     "dressed": false,
     "canDress": false,
-    "reason": "broken-theme has no colors.toml, so there is nothing to dress it from."
+    "reason": "broken-theme has no colors.toml, so there is nothing to dress it from.",
+    "preview": null,
+    "palette": null,
+    "dressedAs": null,
+    "active": false
   },
   {
     "name": "frost",
@@ -21,7 +42,24 @@
     "mode": "dark",
     "dressed": true,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": "windows-frost",
+    "active": true
   },
   {
     "name": "mine",
@@ -29,7 +67,24 @@
     "mode": "light",
     "dressed": true,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": "windows-mine",
+    "active": false
   },
   {
     "name": "nord",
@@ -37,7 +92,24 @@
     "mode": "light",
     "dressed": true,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": "windows-nord",
+    "active": false
   },
   {
     "name": "rose-pine",
@@ -45,7 +117,24 @@
     "mode": "light",
     "dressed": false,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": null,
+    "active": false
   },
   {
     "name": "tokyo-night",
@@ -53,7 +142,24 @@
     "mode": "dark",
     "dressed": false,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": null,
+    "active": false
   },
   {
     "name": "zen",
@@ -61,7 +167,24 @@
     "mode": "dark",
     "dressed": false,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": null,
+    "active": false
   },
   {
     "name": "-evil",
@@ -69,6 +192,23 @@
     "mode": "dark",
     "dressed": false,
     "canDress": true,
-    "reason": null
+    "reason": null,
+    "preview": null,
+    "palette": {
+      "background": "#202020",
+      "surface": "#2b2b2b",
+      "foreground": "#f3f3f3",
+      "accent": "#e85260",
+      "colors": [
+        "#f1707b",
+        "#f5c342",
+        "#6ccb5f",
+        "#4cc9d6",
+        "#4aa3f0",
+        "#c58af0"
+      ]
+    },
+    "dressedAs": null,
+    "active": false
   }
 ]

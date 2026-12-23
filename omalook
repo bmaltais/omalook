@@ -9,7 +9,7 @@
 #   omalook validate PATH|FILE            check a look's omalook.json
 #   omalook memory [LOOK|stock]           what is remembered of your StartBar tweaks, per look
 #   omalook forget LOOK|stock|all         drop it
-#   omalook dress THEME|--install URL|--list|--remove THEME ...   dress an Omarchy theme in the current look (--look NAME)
+#   omalook dress THEME [--use]|--install URL|--list|--available|--remove THEME ...   dress a theme in the look (--look NAME; --use then switches to it)
 #   omalook accent COLOR|--from-wallpaper|--reset|--status ...    the look's accent colour (--look NAME)
 #   omalook extras on|off NAME...         turn extras of the current look on or off, one by one (what the panel uses)
 #   omalook panel install|remove|open|status   the settings panel: a shell plugin that runs these commands for you
@@ -64,6 +64,7 @@ manifest_problems='
     (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not) then "name must be lowercase letters, digits and dashes"
      elif .name == "stock" then "the name stock is reserved" else empty end),
     (if (.title | type) != "string" then "title must be text" else empty end),
+    (if (has("label") and (.label | type) != "string") or (has("tagline") and (.tagline | type) != "string") then "label and tagline must be text" else empty end),
     (if (.marker | type) != "string" or (.marker | test("^\\.[A-Za-z0-9._-]+$") | not) then "marker must be a file name like .omadows" else empty end),
     (if (.themes | type) != "object" or ((.themes | keys) - ["dark", "light"] | length) > 0 or (.themes | length) == 0
        or ((.themes | to_entries) | any(.value | okname | not)) then "themes must be an object with dark and/or light theme names" else empty end),
@@ -72,9 +73,10 @@ manifest_problems='
     (if .previousState != "extras" then "previousState must be \"extras\" (each extra records and restores its own earlier values)" else empty end),
     (if (.extras.command | okcmd) | not then "extras.command must be a command like [\"./extras\"]" else empty end),
     (if (.extras.available | type) != "array"
-        or (.extras.available | any((.name | okname | not) or (.description | type) != "string" or (.default | type) != "boolean"))
+        or (.extras.available | any((.name | okname | not) or (.description | type) != "string" or (.default | type) != "boolean"
+                                    or (has("label") and (.label | type) != "string") or (has("summary") and (.summary | type) != "string")))
         or ((.extras.available | map(.name) | unique | length) != (.extras.available | length))
-     then "extras.available must be a list of {name, description, default} with unique names" else empty end),
+     then "extras.available must be a list of {name, description, default, label?, summary?} with unique names (label and summary are text)" else empty end),
     (if has("dress") | not then empty
      elif (.dress | type) != "object" then "dress must be an object like {\"command\": [\"./dress\"]}"
      elif (.dress.command | okcmd) | not then "dress.command must be a command like [\"./dress\"]"
@@ -514,6 +516,39 @@ dressed_note() { # dressed_note THEME
   echo " (dressed theme of the $D_owner look${D_src:+, made from $D_src$([[ -d $themes_dir/$D_src ]] || echo ' - not installed')})"
 }
 
+# palette_json FILE: the colours of a theme's colors.toml as one JSON object {background, surface, foreground, accent, colors:
+# [red, yellow, green, cyan, blue, magenta]}, or `null` when FILE is not a readable file. The file is only read, as lines
+# `key = "#rrggbb"` (the form Omarchy reads; quotes optional, a bare rrggbb gets its #): never sourced or evaluated. A missing or
+# malformed key is null. surface is lighter_background, else dark_background, else background; a colour is its own key (red)
+# or the ANSI one (color1).
+palette_json() {
+  [[ -f $1 && -r $1 ]] || { echo null; return 0; }
+  jq -Rn '
+    [inputs | capture("^\\s*(?<k>[A-Za-z0-9_]+)\\s*=\\s*[\"\u0027]?#?(?<v>[0-9A-Fa-f]{6})[\"\u0027]?\\s*(#.*)?$")?
+     | {key: .k, value: ("#" + (.v | ascii_downcase))}] | from_entries as $t
+    | def pick($names): [$names[] | $t[.]] | map(select(. != null)) | first // null;
+      {background: pick(["background", "color0"]),
+       surface: pick(["lighter_background", "dark_background", "background"]),
+       foreground: pick(["foreground"]),
+       accent: pick(["accent"]),
+       colors: [pick(["red", "color1"]), pick(["yellow", "color3"]), pick(["green", "color2"]),
+                pick(["cyan", "color6"]), pick(["blue", "color4"]), pick(["magenta", "color5"])]}' <"$1" 2>/dev/null || echo null
+}
+
+# own_themes: for the loaded, installed look, {dark: {name, palette}|null, light: ...} from its installed theme folders
+own_themes() {
+  local out='{}' mode theme
+  for mode in dark light; do
+    theme=$(m --arg k "$mode" '.themes[$k] // empty')
+    if [[ -n $theme ]]; then
+      out=$(jq -c --arg k "$mode" --arg n "$theme" --argjson p "$(palette_json "$themes_dir/$theme/colors.toml")" '.[$k] = {name: $n, palette: $p}' <<<"$out")
+    else
+      out=$(jq -c --arg k "$mode" '.[$k] = null' <<<"$out")
+    fi
+  done
+  echo "$out"
+}
+
 cmd_status() {
   local name current prev state line
   if (($#)); then
@@ -538,7 +573,7 @@ cmd_status() {
 
 # status --json: the same facts as the text, from the same functions, as one JSON object on stdout.
 status_json() {
-  local name current active info looks=() statuses=''
+  local name current active info looks=() statuses='' own
   current=$(state_get .current)
   active=$(active_theme)
   info='{"dressed": false, "look": null, "source": null, "sourceInstalled": null}'
@@ -550,16 +585,19 @@ status_json() {
     load_look "$name" || continue
     statuses=
     if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
+    own=null
+    [[ $(install_state) != installed ]] || own=$(own_themes)
     looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
-      --argjson available "$(m '.extras.available // []')" --argjson man "$M" \
+      --argjson available "$(m '.extras.available // []')" --argjson man "$M" --argjson own "$own" \
       --argjson managed "$(managed_names "$name" | jq -R . | jq -sc .)" '
       ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
-      | {name: $name, title: $title, installState: $state,
+      | {name: $name, title: $title, label: ($man.label // $title // $name), tagline: ($man.tagline // ""), installState: $state,
          dress: (($man.dress.command | type) == "array"), accent: (($man.dress.accentCommand | type) == "array"),
-         themes: ($man.themes // {}), source: ($man.source // {}), extras: [$available[] | . as $e
+         themes: ($man.themes // {}), ownThemes: $own, source: ($man.source // {}), extras: [$available[] | . as $e
           | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
           | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"), managed: ($managed | index($e.name) != null),
-             description: ($e.description // ""), default: ($e.default // false)}]}')")
+             description: ($e.description // ""), default: ($e.default // false),
+             label: ($e.label // $e.name), summary: ($e.summary // $e.description // "")}]}')")
   done < <(all_looks)
   printf '%s\n' "${looks[@]:-}" | jq -s --arg look "$(current_look)" --arg prev "$(state_get '.previousTheme // ""')" --arg active "$active" \
     --argjson switched "$([[ -f $state_file && -n $current ]] && echo true || echo false)" --argjson info "$info" '
@@ -974,11 +1012,100 @@ cmd_add() {
   say "added $name from $arg @ ${commit:0:12}. Install it with: omalook install $name"
 }
 
+# ---- the panel's data for `dress --available --json` and `dress --list --json`
+# theme_dir NAME BASE...: the first folder NAME in BASE..., or nothing; NAME must be a plain name
+theme_dir() {
+  local name=$1 base
+  shift
+  [[ -n $name && $name != */* && $name != .* ]] || return 0
+  for base in "$@"; do
+    [[ -d $base/$name ]] && { echo "$base/$name"; return 0; }
+  done
+  return 0
+}
+# theme_preview FOLDER: the real path of a regular (not linked) preview.png|jpg|webp in FOLDER, or nothing
+theme_preview() {
+  local ext
+  for ext in png jpg webp; do
+    [[ -f $1/preview.$ext && ! -L $1/preview.$ext ]] && { readlink -f "$1/preview.$ext"; return 0; }
+  done
+  return 0
+}
+
+# enrich_dress_json KIND JSON: JSON, the output of `dress --list --json` (KIND list) or `dress --available --json` (KIND
+# available), with `preview` and `palette` added to every record and, for available, `dressedAs` (the dressed theme made from
+# it) and `active`. JSON itself when it is not an array of records with a name, or on any failure. A dressed folder keeps its own
+# colours, but its picture is a link to the source's: a record whose folder has no regular preview takes the source theme's.
+enrich_dress_json() {
+  local kind=$1 json=$2 rec name src sdir dir prev pal one out=() dressed='[]' active='' base
+  local -a bases=("$themes_dir" "${OMARCHY_PATH:-/nonexistent}/themes" /usr/share/omarchy/themes)
+  jq -e 'type == "array" and all(.[]; type == "object" and (.name | type == "string"))' <<<"$json" >/dev/null 2>&1 || { printf '%s\n' "$json"; return 0; }
+  if [[ $kind == available ]]; then
+    dressed=$(run_cmd .dress.command --list --json 2>/dev/null) && jq -e 'type == "array"' <<<"$dressed" >/dev/null 2>&1 || dressed='[]'
+    active=$(active_theme)
+  fi
+  while IFS= read -r rec; do
+    name=$(jq -r .name <<<"$rec")
+    base=("${bases[@]}")
+    [[ $kind != list ]] || base=("$themes_dir")
+    dir=$(theme_dir "$name" "${base[@]}")
+    prev=$([[ -z $dir ]] || theme_preview "$dir")
+    if [[ -z $prev && $kind == list ]]; then
+      src=$(jq -r '.source // empty | strings' <<<"$rec")
+      sdir=$(theme_dir "$src" "${bases[@]}")
+      prev=$([[ -z $sdir ]] || theme_preview "$sdir")
+    fi
+    pal=null
+    [[ -z $dir ]] || pal=$(palette_json "$dir/colors.toml")
+    one=$(jq -c --arg prev "$prev" --argjson pal "$pal" --arg kind "$kind" --argjson dressed "$dressed" --arg active "$active" '
+      . as $r
+      | {preview: (if $prev == "" then null else $prev end), palette: $pal}
+      + (if $kind == "available" then
+           (if $r.dressed == true then ([$dressed[] | select(.source == $r.name) | .name | strings] | first // null) else null end) as $as
+           | {dressedAs: $as, active: ($active != "" and ($r.name == $active or $as == $active))}
+         else {} end) as $add
+      | $r + $add' <<<"$rec") || { printf '%s\n' "$json"; return 0; }
+    out+=("$one")
+  done < <(jq -c '.[]' <<<"$json")
+  ((${#out[@]})) || { printf '%s\n' "$json"; return 0; }
+  printf '%s\n' "${out[@]}" | jq -s '.' || printf '%s\n' "$json"
+}
+
+# dressed_name_of THEME: the dressed theme the look made from THEME, or nothing
+dressed_name_of() {
+  local l
+  l=$(run_cmd .dress.command --list --json 2>/dev/null) || return 1
+  jq -r --arg t "$1" '[.[] | select(.source == $t) | .name] | first // empty' <<<"$l" 2>/dev/null
+}
+
+# dress_use THEME FLAGS...: dress THEME (unless a fresh dressed copy of it exists and no flag asks for another), then switch to
+# the dressed theme with `omarchy theme set`. Each step failing is named; the exit status is non-zero then. The dressed theme's
+# name comes from the look's own `dress --list --json` (the record made from THEME), never from a guessed prefix.
+dress_use() {
+  local theme=$1 name list rc=0
+  shift
+  command -v omarchy >/dev/null || die "dress --use: omarchy is not installed."
+  list=$(run_cmd .dress.command --list --json 2>/dev/null || true)
+  name=''
+  if (($# == 0)); then
+    name=$(jq -r --arg t "$theme" '[.[] | select(.source == $t and .sourceUpdated == false) | .name] | first // empty' <<<"$list" 2>/dev/null || true)
+  fi
+  if [[ -z $name ]]; then
+    run_cmd .dress.command "$theme" "$@" || { rc=$?; warn "dress --use: dressing $theme failed (the look's dress exited $rc); nothing was switched."; return "$rc"; }
+    name=$(dressed_name_of "$theme") || name=''
+    [[ -n $name ]] || { warn "dress --use: dressing $theme went through, but the look lists no dressed theme made from it; nothing was switched."; return 1; }
+  fi
+  omarchy theme set "$name" || { rc=$?; warn "dress --use: omarchy theme set $name failed (exit $rc); $name is dressed."; return "$rc"; }
+  say "using $name"
+}
+
 # dress_cmd KIND ARG...: run the look's dress (KIND dress) or accent (KIND accent) command with ARG... as its argv, from its
 # source folder. The look is --look NAME (taken out of ARG..., wherever it stands) or the current look. Everything else goes to
-# the look's own parser untouched (no shell, no eval), and its exit status is ours.
+# the look's own parser untouched (no shell, no eval), and its exit status is ours. Three cases are ours: `dress --list --json`
+# and `dress --available --json` come back with preview and palette added (enrich_dress_json), and `dress THEME --use` dresses
+# and switches (dress_use).
 dress_cmd() {
-  local kind=$1 key look='' sub prog rest=()
+  local kind=$1 key look='' sub prog rest=() a use=0 json=0 mode='' skip=0 theme='' flags=() out rc=0
   shift
   while (($#)); do
     if [[ $1 == --look ]]; then
@@ -1003,6 +1130,33 @@ dress_cmd() {
   ensure_source
   prog=$(jq -r "${key}[0]" <<<"$M")
   [[ -x $L_path/$prog ]] || die "$look: $prog is not in $L_path ($(source_label)); the pinned version of $look does not have it yet."
+  if [[ $kind == dress ]]; then
+    for a in "${rest[@]}"; do
+      case $a in --use) use=1 ;; --json) json=1 ;; --list) mode=list ;; --available) mode=available ;; esac
+    done
+    if ((use)); then
+      for a in "${rest[@]}"; do
+        if ((skip)); then skip=0; flags+=("$a"); continue; fi
+        case $a in
+          --use) ;;
+          --accent) skip=1; flags+=("$a") ;;
+          --light | --dark | --accent=*) flags+=("$a") ;;
+          -*) die "dress --use goes with a THEME only (and --light, --dark, --accent), not $a." ;;
+          *) [[ -z $theme ]] || die "dress --use takes one THEME."; theme=$a ;;
+        esac
+      done
+      ((skip == 0)) || die "--accent needs a value."
+      [[ -n $theme ]] || die "dress --use needs a THEME: omalook dress THEME --use"
+      dress_use "$theme" "${flags[@]}"
+      return
+    fi
+    if ((json)) && [[ -n $mode ]]; then
+      out=$(run_cmd "$key" "${rest[@]}") || rc=$?
+      if ((rc)); then printf '%s\n' "$out"; return "$rc"; fi
+      enrich_dress_json "$mode" "$out"
+      return
+    fi
+  fi
   run_cmd "$key" "${rest[@]}"
 }
 
