@@ -230,7 +230,7 @@ FocusScope {
         model: root.model.lookInstalled ? root.model.lookInfo.extras : []
         delegate: Toggle {
           required property var modelData
-          readonly property bool yours: modelData.state === "on" && !modelData.ours
+          readonly property bool yours: modelData.state === "on" && !modelData.ours && modelData.managed !== true
           width: column.width
           label: modelData.name
           description: yours ? modelData.description + " " + strings.t("extras.yours") : modelData.description

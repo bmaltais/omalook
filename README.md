@@ -21,7 +21,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
+| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `managed` (omalook turned it on, or the look holds a record of it: `extras off` may turn it off), `description`, `default`; the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
@@ -169,6 +169,8 @@ omalook panel open         # the same as the icon: omarchy-shell shell toggle io
 omalook panel status       # installed, up to date with this checkout, enabled
 omalook panel remove       # turn it off and delete that folder; nothing else is touched
 ```
+
+`omarchy bar put` is all the enabling there is: for a bar widget the shell counts "enabled" as "on the bar" (it puts the entry in the bar layout, and leaves one that is there where it is), so `install` does not also run `omarchy plugin enable`. `remove` runs `omarchy plugin disable`, which takes it off the bar.
 
 The panel is installed as a **copy** with a marker file (`.omalook`), not a link: it keeps working when this checkout moves or
 is deleted, and the marker is how `install`, `remove` and `status` tell their own folder from somebody else's of the same name,

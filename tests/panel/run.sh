@@ -45,6 +45,7 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   cp "$here/fixtures/$fixture" "$state/status.json"
   cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
   [[ -z $code ]] || echo "$code" >"$state/exit"
+  [[ $name != slow ]] || echo 2 >"$state/slow"
   if [[ $bin == bin ]]; then path=$here/bin:/usr/bin:/bin; else path=/usr/bin:/bin; fi
   # No display of any kind: the card is drawn offscreen with the software renderer.
   (cd "$scratch" && env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE \
@@ -71,6 +72,7 @@ state=$PANEL_LAST_STATE
 run_scenario macos macos.status.json
 run_scenario fail windows.status.json bin 3
 run_scenario nobin windows.status.json nobin
+run_scenario slow windows.status.json
 
 # every string the panel uses is in en.json, and every string in en.json is used
 used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)

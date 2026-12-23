@@ -97,6 +97,7 @@ ShellRoot {
     else if (scenario === "macos") macos()
     else if (scenario === "fail") fail()
     else if (scenario === "nobin") nobin()
+    else if (scenario === "slow") slow()
   }
 
   function windows() {
@@ -179,6 +180,17 @@ ShellRoot {
     })
     step("the panel is usable again", function() { panel.outputShown = true }, null, function() { check(!panel.model.busy, "not busy") })
     grab("failed.png")
+  }
+
+  function slow() {
+    var late = 0
+    step("open with a reader that is too slow", function() { panel.model.readTimeout = 500; panel.shown = true }, function() { return !panel.model.busy && panel.model.readError !== "" }, function() {
+      check(panel.model.readError === "error.status" && !panel.model.loaded, "the watchdog gave up")
+      late = Date.now()
+    }, 6000)
+    step("the late answer is not heard", null, function() { return Date.now() - late > 3000 }, function() {
+      check(!panel.model.loaded && panel.model.status === null && panel.model.readError === "error.status" && !panel.model.busy, "the reader's late exit changed nothing")
+    }, 8000)
   }
 
   function nobin() {

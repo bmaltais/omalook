@@ -30,7 +30,8 @@
           "state": "off",
           "ours": false,
           "description": "the Glassy settings panel, an icon on the bar",
-          "default": true
+          "default": true,
+          "managed": false
         }
       ]
     },
@@ -54,13 +55,23 @@
           "state": "on",
           "ours": true,
           "description": "new windows float, with titlebars, drag and snap",
-          "default": true
+          "default": true,
+          "managed": true
         },
         {
           "name": "taskbar",
           "state": "on",
           "ours": false,
           "description": "StartBar set up like the Windows 11 taskbar",
+          "default": true,
+          "managed": false
+        },
+        {
+          "name": "topbar",
+          "state": "on",
+          "ours": false,
+          "managed": true,
+          "description": "Omarchy's top bar loses the icons that StartBar shows (a look that never says ours)",
           "default": true
         },
         {
@@ -68,7 +79,8 @@
           "state": "off",
           "ours": false,
           "description": "Windows-style Alt+Tab window switcher plugin",
-          "default": true
+          "default": true,
+          "managed": false
         }
       ]
     }

@@ -84,12 +84,14 @@ Item {
     property bool errDone: false
     property bool ended: false
     property bool reported: false
+    property int generation: 0   // root.generation when it started: after the watchdog gave up, what it reports is not wanted
     signal finished(int code, string out, string err)
 
     environment: ({ "PATH": root.searchPath })
 
     function start(argv) {
       outText = ""; errText = ""; code = -1; outDone = false; errDone = false; ended = false; reported = false
+      generation = root.generation
       command = argv
       running = true
       startCheck.restart()
@@ -97,6 +99,7 @@ Item {
     function report() {
       if (reported) return
       reported = true
+      if (generation !== root.generation) return
       finished(code, outText, errText)
     }
     function check() { if (outDone && errDone && ended) report() }
@@ -130,6 +133,8 @@ Item {
   Runner { id: actionRun; onFinished: function(code, out, err) { root.actionEnded(code, out, err) } }
 
   property int readsLeft: 0
+  // Raised when the watchdog gives up on the readers: one that was killed (or is only slow) and exits later is not heard.
+  property int generation: 0
   property int readTimeout: 20000
 
   function refresh() {
@@ -193,6 +198,7 @@ Item {
     id: watchdog
     interval: root.readTimeout
     onTriggered: {
+      root.generation++
       statusRun.running = false
       dressRun.running = false
       accentRun.running = false

@@ -219,7 +219,7 @@ status_pin info
 status_json
 jq -e '.look == "one" and .switched == true and .previousTheme == "tokyo-night" and .activeTheme == "one" and .activeThemeInfo == {dressed: false, look: null, source: null, sourceInstalled: null}' "$scratch/status.json" >/dev/null || fail "status --json: top level: $(cat "$scratch/status.json")"
 jq -e '[.looks[].name] == ["one", "plain", "two"] and (.looks[] | select(.name == "one") | .title == "Fake look one" and .installState == "installed")' "$scratch/status.json" >/dev/null || fail "status --json: looks: $(jq -c .looks "$scratch/status.json")"
-jq -e '.looks[] | select(.name == "one") | .extras == [{name: "alpha", state: "on", ours: true, description: "the first extra", default: true}, {name: "beta", state: "on", ours: true, description: "the second extra", default: true}, {name: "gamma", state: "off", ours: false, description: "off unless asked for", default: false}]' "$scratch/status.json" >/dev/null || fail "status --json: one's extras: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
+jq -e '.looks[] | select(.name == "one") | .extras == [{name: "alpha", state: "on", ours: true, managed: true, description: "the first extra", default: true}, {name: "beta", state: "on", ours: true, managed: true, description: "the second extra", default: true}, {name: "gamma", state: "off", ours: false, managed: false, description: "off unless asked for", default: false}]' "$scratch/status.json" >/dev/null || fail "status --json: one's extras: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
 jq -e '.looks[] | select(.name == "two") | .installState == "missing" and ([.extras[] | .state] == ["off", "off", "off"]) and ([.extras[].ours] == [false, false, false])' "$scratch/status.json" >/dev/null || fail "status --json: an uninstalled look: $(jq -c '.looks[] | select(.name == "two")' "$scratch/status.json")"
 om status --bogus >/dev/null 2>&1 && fail "status: an unknown flag was accepted"
 om status --json --bogus >/dev/null 2>&1 && fail "status: --json with an unknown flag was accepted"
@@ -777,6 +777,30 @@ sbis '"left"' 1 || fail "extras memory: off did not put the earlier values back:
 om extras on alpha >"$scratch/out" 2>&1 || fail "extras memory: on failed"
 sbis '"right"' 0.85 || fail "extras memory: the tweak did not come back: $(sbget alignment) $(sbget opacity)"
 grep -q 'tweaks are back' "$scratch/out" || fail "extras memory: no word about it: $(cat "$scratch/out")"
+
+# managed: what omalook turned on, even when the look never says "ours" (a plain "on" in its status); an owner's extra is not
+new_home exg
+run "$scratch/repos/one/install.sh" --files-only
+om set one --extras alpha >/dev/null 2>&1 || fail "managed: set one failed"
+echo plain >"$home/fake/one/alpha"   # as a look that never says "ours" would report it
+mkdir -p "$home/fake/one" && echo mine >"$home/fake/one/gamma"
+status_json
+jq -e '.looks[] | select(.name == "one") | (.extras[] | select(.name == "alpha") | .state == "on" and .ours == false and .managed == true) and (.extras[] | select(.name == "gamma") | .state == "on" and .managed == false)' "$scratch/status.json" >/dev/null || fail "status --json: managed: $(jq -c '.looks[] | select(.name == "one") | .extras' "$scratch/status.json")"
+om extras off alpha >/dev/null 2>&1 || fail "extras off of a managed extra that reads plain on failed"
+[[ ! -e $home/fake/one/alpha ]] || fail "extras off did not turn off a managed extra that reads plain on"
+
+# a look installed by hand before omalook (its theme active, no state file): the first thing that writes the state records
+# the owner's earlier theme, extras as set does, so that stock goes back to it
+new_home exo
+run "$scratch/repos/one/install.sh" --files-only
+echo one >"$home/.local/state/omarchy/current/theme.name"
+mkdir -p "$home/fake" && echo nord >"$home/fake/one-previous-theme"
+[[ ! -e $state ]] || fail "test setup: a state file exists"
+om extras on alpha >"$scratch/out" 2>&1 || { fail "extras on from a hand-installed look failed"; cat "$scratch/out"; }
+[[ $(st .previousTheme) == '"nord"' ]] || fail "extras first: the earlier theme was not recorded: $(cat "$state")"
+: >"$home/calls"
+om set stock >/dev/null 2>&1 || fail "extras first: set stock failed"
+[[ $(active) == nord ]] || fail "extras first, then stock: went to $(active), not nord"
 
 # ---- panel install|remove|open|status: a copy of plugin/ with a marker, enabled through omarchy; only ever its own folder
 new_home pn

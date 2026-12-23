@@ -551,13 +551,14 @@ status_json() {
     statuses=
     if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
     looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
-      --argjson available "$(m '.extras.available // []')" --argjson man "$M" '
+      --argjson available "$(m '.extras.available // []')" --argjson man "$M" \
+      --argjson managed "$(managed_names "$name" | jq -R . | jq -sc .)" '
       ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
       | {name: $name, title: $title, installState: $state,
          dress: (($man.dress.command | type) == "array"), accent: (($man.dress.accentCommand | type) == "array"),
          themes: ($man.themes // {}), source: ($man.source // {}), extras: [$available[] | . as $e
           | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
-          | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"),
+          | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"), managed: ($managed | index($e.name) != null),
              description: ($e.description // ""), default: ($e.default // false)}]}')")
   done < <(all_looks)
   printf '%s\n' "${looks[@]:-}" | jq -s --arg look "$(current_look)" --arg prev "$(state_get '.previousTheme // ""')" --arg active "$active" \
@@ -652,6 +653,16 @@ adopt_ours() (
   done < <(all_looks)
 )
 
+# The owner's own theme, recorded once, before anything else writes the state: a second switch must not take a look's theme
+# for the original, and an active theme that is itself a look's (installed before omalook) is followed back through the
+# looks' own records. Whatever creates the state file (set, extras) comes through here first.
+record_original_once() {
+  [[ ! -f $state_file ]] || return 0
+  resolve_original
+  say "your earlier theme: ${orig_theme:-none found} ($orig_why)"
+  state_update --arg t "$orig_theme" --arg w "$orig_why" '.previousTheme = $t | .previousWhy = $w'
+}
+
 cmd_set() {
   local arg_look='' look name mode theme want_list status_after retry was
   local -a want=()
@@ -690,13 +701,7 @@ cmd_set() {
     installed) ensure_source ;;
   esac
 
-  # The owner's own theme, recorded once: a second switch must not take a look's theme for the original, and an active
-  # theme that is itself a look's (installed before omalook) is followed back through the looks' own records.
-  if [[ ! -f $state_file ]]; then
-    resolve_original
-    say "your earlier theme: ${orig_theme:-none found} ($orig_why)"
-    state_update --arg t "$orig_theme" --arg w "$orig_why" '.previousTheme = $t | .previousWhy = $w'
-  fi
+  record_original_once
 
   # Off first (every managed extra the new look does not want), then on.
   adopt_ours
@@ -799,6 +804,7 @@ cmd_extras() {
       die "$look has no extra $name. It has: $(m '[.extras.available[].name] | join(", ")')"
   done
   ensure_source
+  record_original_once
   adopt_ours
   while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
   memory_merge=1 memory_save "$look" "$look" "${managed[@]}" || true

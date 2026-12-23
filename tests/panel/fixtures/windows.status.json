@@ -3,16 +3,86 @@
   "switched": true,
   "previousTheme": "tokyo-night",
   "activeTheme": "windows-frost",
-  "activeThemeInfo": {"dressed": true, "look": "windows", "source": "frost", "sourceInstalled": true},
+  "activeThemeInfo": {
+    "dressed": true,
+    "look": "windows",
+    "source": "frost",
+    "sourceInstalled": true
+  },
   "looks": [
-    {"name": "macos", "title": "macOS look (omatosh, Glassy)", "installState": "missing", "dress": false, "accent": false,
-     "themes": {"dark": "glassy", "light": "glassy-light"}, "source": {"git": "https://example.invalid/omatosh", "commit": "a92daa95505a883c4c31eb6bedf9215e9440ea2d"},
-     "extras": [{"name": "panel", "state": "off", "ours": false, "description": "the Glassy settings panel, an icon on the bar", "default": true}]},
-    {"name": "windows", "title": "Windows 11 look (omadows)", "installState": "installed", "dress": true, "accent": true,
-     "themes": {"dark": "omadows", "light": "omadows-light"}, "source": {"git": "https://example.invalid/omadows", "commit": "9d78cca37c19d2a32c8d754284f2a201302d4f04"},
-     "extras": [
-       {"name": "floating", "state": "on", "ours": true, "description": "new windows float, with titlebars, drag and snap", "default": true},
-       {"name": "taskbar", "state": "on", "ours": false, "description": "StartBar set up like the Windows 11 taskbar", "default": true},
-       {"name": "switcher", "state": "off", "ours": false, "description": "Windows-style Alt+Tab window switcher plugin", "default": true}]}
+    {
+      "name": "macos",
+      "title": "macOS look (omatosh, Glassy)",
+      "installState": "missing",
+      "dress": false,
+      "accent": false,
+      "themes": {
+        "dark": "glassy",
+        "light": "glassy-light"
+      },
+      "source": {
+        "git": "https://example.invalid/omatosh",
+        "commit": "a92daa95505a883c4c31eb6bedf9215e9440ea2d"
+      },
+      "extras": [
+        {
+          "name": "panel",
+          "state": "off",
+          "ours": false,
+          "description": "the Glassy settings panel, an icon on the bar",
+          "default": true,
+          "managed": false
+        }
+      ]
+    },
+    {
+      "name": "windows",
+      "title": "Windows 11 look (omadows)",
+      "installState": "installed",
+      "dress": true,
+      "accent": true,
+      "themes": {
+        "dark": "omadows",
+        "light": "omadows-light"
+      },
+      "source": {
+        "git": "https://example.invalid/omadows",
+        "commit": "9d78cca37c19d2a32c8d754284f2a201302d4f04"
+      },
+      "extras": [
+        {
+          "name": "floating",
+          "state": "on",
+          "ours": true,
+          "description": "new windows float, with titlebars, drag and snap",
+          "default": true,
+          "managed": true
+        },
+        {
+          "name": "taskbar",
+          "state": "on",
+          "ours": false,
+          "description": "StartBar set up like the Windows 11 taskbar",
+          "default": true,
+          "managed": false
+        },
+        {
+          "name": "topbar",
+          "state": "on",
+          "ours": false,
+          "managed": true,
+          "description": "Omarchy's top bar loses the icons that StartBar shows (a look that never says ours)",
+          "default": true
+        },
+        {
+          "name": "switcher",
+          "state": "off",
+          "ours": false,
+          "description": "Windows-style Alt+Tab window switcher plugin",
+          "default": true,
+          "managed": false
+        }
+      ]
+    }
   ]
 }

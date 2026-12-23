@@ -4,6 +4,8 @@
 # omalook would. A file $PANEL_STATE/exit holding a number makes the next action fail with it.
 set -u
 state=${PANEL_STATE:?}
+# $PANEL_STATE/slow (seconds): status --json answers that late, and ignores SIGTERM meanwhile (a reader the panel gave up on)
+if [[ $* == "status --json" && -f $state/slow ]]; then trap '' TERM; sleep "$(cat "$state/slow")"; fi
 case "$*" in
   "status --json") cat "$state/status.json"; exit 0 ;;
   "dress --list --json") cat "$state/dressed.json"; exit 0 ;;
@@ -17,7 +19,7 @@ if [[ -f $state/exit ]]; then code=$(cat "$state/exit"); rm -f "$state/exit"; ex
 edit() { jq "$@" "$state/status.json" >"$state/status.new" && mv "$state/status.new" "$state/status.json"; }
 # shellcheck disable=SC2016  # jq programs: the $names are jq's
 case "$1" in
-  extras) edit --arg n "$3" --arg s "$2" '.look as $cur | .looks |= map(if .name == $cur then .extras |= map(if .name == $n then .state = $s | .ours = ($s == "on") else . end) else . end)' ;;
+  extras) edit --arg n "$3" --arg s "$2" '.look as $cur | .looks |= map(if .name == $cur then .extras |= map(if .name == $n then .state = $s | .ours = ($s == "on") | .managed = ($s == "on") else . end) else . end)' ;;
   set) edit --arg l "$2" '.look = $l | .looks |= map(if .name == $l then .installState = "installed" else . end)' ;;
 esac
 exit 0
