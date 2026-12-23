@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "4e830f3611faaddb0d7df24795388bdf29f1979f"
+    "commit": "02b888098458f0eafaeec612fac1b01abf4ee3c3"
   },
   "install": [
     "./install.sh",
@@ -76,6 +76,20 @@
         "label": "Alt+Tab switcher",
         "summary": "Alt+Tab shows a Windows-style strip of your open windows to flip through.",
         "default": true
+      },
+      {
+        "name": "sounds",
+        "description": "a short CC0 sound on each notification (a user service; Omarchy plays none itself)",
+        "label": "Notification sounds",
+        "summary": "Each notification plays a short sound, like Windows does.",
+        "default": false
+      },
+      {
+        "name": "desktop",
+        "description": "icons on the desktop (Files, Trash, the files of the desktop folder) and a right-click desktop menu (a shell plugin; leftmost monitor)",
+        "label": "Desktop icons",
+        "summary": "Files, Trash and the files of your desktop folder sit on the desktop, with a right-click menu to make a folder or personalize.",
+        "default": false
       },
       {
         "name": "redress",
