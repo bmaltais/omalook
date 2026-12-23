@@ -1,0 +1,171 @@
+import QtQuick
+import QtQuick.Layouts
+import qs.Commons
+import qs.Commons as Commons
+
+// The Look section: a picture card for each look, and the inline question that follows a press. With no look chosen yet
+// (`welcome`) it is the first-run page: two large cards. It owns nothing but where the keyboard cursor is; what is asked is
+// `confirmLook`, set by the panel, and what is decided goes back to it by `confirmed` and `cancelled`.
+// The cards are one Tab stop: arrows (or h and l) move the cursor, Enter or Space press the card under it.
+FocusScope {
+  id: root
+
+  property var looks: []                // status.looks: name, label, tagline, ownThemes, installState, source
+  property string current: ""           // the look in use ("stock" for none)
+  property bool welcome: false          // no look in use: the large first-run cards
+  property bool busy: false
+  property string workingLook: ""       // the look whose switch runs now
+  property string confirmLook: ""
+  property color foreground: Commons.Color.foreground
+  property string fontFamily: Style.font.family
+
+  signal chosen(string name)            // a card was pressed: ask first
+  signal confirmed(string name)
+  signal cancelled()
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  // What the drawing of each look is built like. A look that is not one of these draws like a Windows one.
+  function layoutFor(name) { return name === "macos" ? "macos" : (name === "stock" ? "omarchy" : "windows") }
+
+  function entryFor(info) {
+    var label = info.label ? info.label : (info.title ? info.title : info.name)
+    var ownDark = info.ownThemes && info.ownThemes.dark ? info.ownThemes.dark.palette : null
+    return {
+      name: info.name, label: label, tagline: info.tagline ? info.tagline : "",
+      layout: layoutFor(info.name), scheme: ownDark, installState: info.installState,
+      sourceGit: info.source && info.source.git ? info.source.git : (info.source && info.source.path ? info.source.path : ""),
+      sourceCommit: info.source && info.source.commit ? info.source.commit : ""
+    }
+  }
+  readonly property var stockEntry: ({
+    name: "stock", label: strings.t("look.stock"), tagline: strings.t("look.stockTagline"),
+    layout: "omarchy", scheme: null, installState: "installed", sourceGit: "", sourceCommit: ""
+  })
+  // every look the status lists, in its order, then Omarchy's own; on the first-run page the choice is among the looks
+  readonly property var entries: {
+    var list = []
+    for (var i = 0; i < looks.length; i++) list.push(entryFor(looks[i]))
+    if (!welcome) list.push(stockEntry)
+    return list
+  }
+  readonly property int columns: welcome ? 2 : 3
+  readonly property var asked: {
+    for (var i = 0; i < entries.length; i++) if (entries[i].name === confirmLook) return entries[i]
+    return null
+  }
+
+  // the keyboard cursor, and whether the mouse is the one that put it where it is
+  property int cursor: -1
+  property bool pointer: false
+  readonly property alias box: question
+  // The cards' own place for the keyboard: the question's buttons take it while it is open, and it comes back here.
+  function takeFocus() { anchor.forceActiveFocus() }
+  function cardAt(index) { return repeater.itemAt(index) }
+
+  implicitHeight: column.implicitHeight
+  activeFocusOnTab: true
+
+  function currentIndex() {
+    for (var i = 0; i < entries.length; i++) if (entries[i].name === current) return i
+    return -1
+  }
+  function press(key) {
+    var count = entries.length
+    if (count === 0) return false
+    if (key === Qt.Key_Left) cursor = Math.max(0, cursor - 1)
+    else if (key === Qt.Key_Right) cursor = Math.min(count - 1, cursor + 1)
+    else if (key === Qt.Key_Up) cursor = cursor - columns >= 0 ? cursor - columns : cursor
+    else if (key === Qt.Key_Down) cursor = cursor + columns < count ? cursor + columns : cursor
+    else if (key === Qt.Key_Home) cursor = 0
+    else if (key === Qt.Key_End) cursor = count - 1
+    else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activate(cursor)
+    else return false
+    pointer = false
+    return true
+  }
+  function activate(index) {
+    if (busy || index < 0 || index >= entries.length) return
+    var entry = entries[index]
+    if (entry.name === current || entry.installState === "foreign") return
+    chosen(entry.name)
+  }
+
+  onAskedChanged: if (asked === null && question.activeFocus) takeFocus()
+
+  onActiveFocusChanged: {
+    if (activeFocus) { pointer = false; var i = currentIndex(); cursor = i < 0 ? 0 : i }
+  }
+
+  Keys.priority: Keys.BeforeItem
+  Keys.onPressed: function(event) {
+    var key = Util.readingKey(event, true)
+    if (key === Qt.Key_J) key = Qt.Key_Down
+    else if (key === Qt.Key_K) key = Qt.Key_Up
+    if (press(key)) event.accepted = true
+  }
+
+  Item { id: anchor; focus: true }
+
+  Column {
+    id: column
+    width: parent.width
+    spacing: Style.spacing.lg
+
+    GridLayout {
+      id: cards
+      width: parent.width
+      columns: root.columns
+      columnSpacing: Style.spacing.lg
+      rowSpacing: Style.spacing.lg
+      uniformCellWidths: true
+
+      Repeater {
+        id: repeater
+        model: root.entries
+        delegate: LookCard {
+          required property var modelData
+          required property int index
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          label: modelData.label
+          tagline: modelData.installState === "foreign" ? strings.t("look.foreign") : modelData.tagline
+          blocked: modelData.installState === "foreign"
+          layout: modelData.layout
+          scheme: modelData.scheme
+          big: root.welcome
+          selected: !root.welcome && modelData.name === root.current
+          needsDownload: modelData.installState === "missing"
+          downloadText: "󰇚  " + strings.t("look.download")
+          working: root.workingLook === modelData.name
+          hasCursor: root.cursor === index && (root.activeFocus || root.pointer) && !root.busy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onActivated: { root.cursor = index; root.takeFocus(); root.activate(index) }
+          onHovered: function(isHovered) {
+            if (isHovered) { root.cursor = index; root.pointer = true }
+            else if (root.cursor === index) root.pointer = false
+          }
+        }
+      }
+    }
+
+    ConfirmBox {
+      id: question
+      width: parent.width
+      open: root.asked !== null
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      // the last content stays while it closes
+      property var shown: null
+      Connections { target: root; function onAskedChanged() { if (root.asked) question.shown = root.asked } }
+      title: shown ? (shown.name === "stock" ? strings.t("look.confirmStockTitle") : strings.t("look.confirmTitle").arg(shown.label)) : ""
+      body: shown ? (shown.name === "stock" ? strings.t("look.confirmStock") : strings.t("look.confirmBody")) : ""
+      note: shown && shown.installState === "missing" ? strings.t("look.confirmInstall").arg(shown.sourceGit).arg(shown.sourceCommit.slice(0, 12)) : ""
+      confirmText: strings.t("look.confirm")
+      cancelText: strings.t("look.cancel")
+      onConfirmed: root.confirmed(root.confirmLook)
+      onCancelled: root.cancelled()
+    }
+  }
+}

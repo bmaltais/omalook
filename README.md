@@ -159,33 +159,52 @@ current look (not `stock`, which has none; the look must be installed), by the s
 
 ## Panel
 
-`omalook panel install` puts a settings panel on the Omarchy bar, for the days you would rather not type: a shell plugin
-(`plugin/`, id `io.github.bmaltais.omalook-panel`) that is one scrollable card, with the Omarchy theme and motion, keyboard
-friendly (Tab and Shift+Tab, Enter or Space, Escape). It has no logic of its own: it reads `omalook status --json`,
-`omalook dress --list --json`, `omalook dress --available --json` and `omalook accent --status --json`, and everything it does is one omalook command run as an
-argument list, never through a shell (a theme name or a URL that was typed cannot become a command). After each command it
-reads the JSON again. One command runs at a time; the buttons are off meanwhile.
+`omalook panel install` puts a settings panel (titled *Appearance*) on the Omarchy bar, for the days you would rather not type: a
+shell plugin (`plugin/`, id `io.github.bmaltais.omalook-panel`), a 520 px card with the Omarchy theme, spacing tokens and
+motion, keyboard friendly (Tab and Shift+Tab, arrows, Enter or Space, Escape). It has no logic of its own: it reads
+`omalook status --json`, `omalook dress --list --json`, `omalook dress --available --json` and `omalook accent --status --json`,
+and everything it does is one omalook command run as an argument list, never through a shell (a theme name or a URL that was
+typed cannot become a command). After each command it reads the JSON again. One command runs at a time: the page dims and its
+controls are off meanwhile.
 
-1. **Look**: every look and stock, with the current one marked. *Switch* asks first (it changes the whole desktop: theme, windows,
-   bar and shortcuts); a look that is not installed says where it would be downloaded from and at which commit, and only then
-   runs `omalook set LOOK --yes`. The progress and the end of the command's output are at the foot of the card (*Show output*).
-2. **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
-3. **Themes** (only for a look that dresses themes, the Windows look). A hint says that themes installed from the Omarchy
-   marketplace (`omarchy theme install`, the Super+Space menu) arrive undressed, and that the `redress` extra dresses them
-   automatically (the raw theme shows for a moment first).
-   - *Not dressed yet*: the themes you installed that are not dressed, each with *Dress* (`omalook dress NAME`); one that
-     cannot be dressed says why, in red, and its button is off. *Dress all* (`omalook dress --all`) appears when two or more
-     can be dressed.
-   - *Dressed*: the dressed themes with what they are made from and what is wrong with them (the source changed, is gone, has
-     broken wallpaper links, or the look's files are out of date), and *Use* (`omarchy theme set`), *Re-dress* and *Remove*
-     (asked twice; not for the active theme). When any source changed, *Update N dressed themes*
-     (`omalook dress --refresh-stale`) is at the top.
-   - *Install a theme from a git URL* runs `omalook dress --install`; *Dress a theme you have* lists Omarchy's own themes that
-     are not dressed yet. Both lists come from `dress --available`: the panel scans no folder itself.
-4. **Accent colour** (same condition, and a look that has an accent command): the mode and the colour, the contrast of each theme,
-   a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
+The card is a header (icon, *Appearance*, "Windows 11 · Frost": the look and the colours in use, and a refresh button), a page,
+and a footer. The page is a `PageStack`: the main page, with room for drill-in pages one level deep (they slide in 24 px and
+fade over 160 ms, through the shell's motion setting). Escape closes what was opened last: the question, then a drill-in page,
+then the card.
 
-With the macOS look the themes and accent are replaced by a note that they are not supported for it yet.
+1. **Look**: one picture card for each look, drawn as a small desktop (`MiniDesktop`: a Windows, a macOS or an Omarchy layout,
+   painted from the look's own dark colours in `status --json`'s `ownThemes`, or fallback colours while it is not installed), with
+   its name and tagline from the JSON and "Omarchy" for stock. The look in use has a 2 px accent ring and a check. A click or
+   Enter opens an inline question under the cards (no window; Escape cancels): *Switch to macOS?*, what changes and how long
+   it takes; a look that is not installed also says where it would be downloaded from and at which commit, and to continue
+   only if you trust it. The filled button runs `omalook set LOOK` (`--yes` added for a look that is not installed, the
+   question having been the confirmation) or `omalook set stock`. The look cards are one Tab stop: arrows (or h and l) move
+   among them, Enter or Space press. When a command ends the keyboard goes back to what was pressed.
+   With no look in use ("stock") the page is a welcome instead: *Choose a look for your desktop*, two large cards.
+2. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
+   spinner and what runs ("Switching to macOS…"); a failure ("Couldn't switch to macOS") takes the urgent colour and stays until
+   the next command. *Details* opens the exit status and the tail of the command's output.
+3. **States**: grey blocks while the first read is pending; when the first read fails the page is replaced by *Can't reach
+   omalook* with *Try again* and *Details*.
+
+Below the Look section the panel still has its earlier sections, as they were, until the redesign replaces them one by one
+(`plugin/Legacy.qml`):
+
+- **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
+- **Themes** (only for a look that dresses themes). A hint says that themes installed from the Omarchy marketplace
+  (`omarchy theme install`, the Super+Space menu) arrive undressed, and that the `redress` extra dresses them automatically (the
+  raw theme shows for a moment first).
+  - *Not dressed yet*: the themes you installed that are not dressed, each with *Dress* (`omalook dress NAME`); one that
+    cannot be dressed says why, in red, and its button is off. *Dress all* (`omalook dress --all`) appears when two or more
+    can be dressed.
+  - *Dressed*: the dressed themes with what they are made from and what is wrong with them (the source changed, is gone, has
+    broken wallpaper links, or the look's files are out of date), and *Use* (`omarchy theme set`), *Re-dress* and *Remove*
+    (asked twice; not for the active theme). When any source changed, *Update N dressed themes*
+    (`omalook dress --refresh-stale`) is at the top.
+  - *Install a theme from a git URL* runs `omalook dress --install`; *Dress a theme you have* lists Omarchy's own themes that
+    are not dressed yet. Both lists come from `dress --available`: the panel scans no folder itself.
+- **Accent colour** (a look that dresses themes and has an accent command): the mode and the colour, the contrast of each
+  theme, a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
 
 ```bash
 omalook panel install      # copy plugin/ to ~/.config/omarchy/plugins/ and put its icon on the bar (omarchy bar put)
@@ -325,7 +344,10 @@ keys, a pin changed in one look being global, omadows' old `taskbar-memory.json`
 (install, again, a changed copy, remove, a foreign folder or link refused, no shell running) are covered there too.
 `tests/panel/run.sh` loads the panel's QML offscreen in a scratch shell (`quickshell` with `QT_QPA_PLATFORM=offscreen`, no
 display) against a stub `omalook`: the model reads the JSON, runs every action with the exact argument list expected, refuses
-every bad name, URL and colour, and survives a failing command and a missing `omalook`; the plugin's strings are checked
+every bad name, URL and colour, and survives a failing command and a missing `omalook`; the Look cards render from the
+fixtures (Windows, macOS, first run), a click asks and Escape cancels with nothing run, the busy page is dimmed and off, the
+failure stays in the footer, the error and skeleton states show, and a keyboard scenario sends real key events (QtTest) to
+the window; the plugin's strings are checked
 against `i18n/en.json`, and `qmllint` runs when there is one. `PANEL_OUT=DIR tests/panel/run.sh` also saves pictures of the
 card there. It skips itself without quickshell and an Omarchy checkout. `tests/owner-situation.sh` replays the
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its

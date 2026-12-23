@@ -1,0 +1,114 @@
+{
+  "look": "stock",
+  "switched": false,
+  "previousTheme": "tokyo-night",
+  "activeTheme": "tokyo-night",
+  "activeThemeInfo": {
+    "dressed": false,
+    "look": null,
+    "source": null,
+    "sourceInstalled": null
+  },
+  "looks": [
+    {
+      "name": "macos",
+      "title": "macOS look (omatosh, Glassy)",
+      "installState": "missing",
+      "dress": true,
+      "accent": true,
+      "themes": {
+        "dark": "glassy",
+        "light": "glassy-light"
+      },
+      "source": {
+        "git": "https://example.invalid/omatosh",
+        "commit": "a92daa95505a883c4c31eb6bedf9215e9440ea2d"
+      },
+      "extras": [
+        {
+          "name": "panel",
+          "state": "off",
+          "ours": false,
+          "description": "the Glassy settings panel, an icon on the bar",
+          "default": true,
+          "managed": false,
+          "label": "Glassy settings",
+          "summary": "A settings icon on the bar that opens a small window to change the look."
+        }
+      ],
+      "label": "macOS",
+      "tagline": "Menu bar on top, dock, rounded glass",
+      "ownThemes": null
+    },
+    {
+      "name": "windows",
+      "title": "Windows 11 look (omadows)",
+      "installState": "missing",
+      "dress": true,
+      "accent": true,
+      "themes": {
+        "dark": "omadows",
+        "light": "omadows-light"
+      },
+      "source": {
+        "git": "https://example.invalid/omadows",
+        "commit": "9d78cca37c19d2a32c8d754284f2a201302d4f04"
+      },
+      "extras": [
+        {
+          "name": "floating",
+          "state": "on",
+          "ours": true,
+          "description": "new windows float, with titlebars, drag and snap",
+          "default": true,
+          "managed": true,
+          "label": "Floating windows",
+          "summary": "New windows float with a title bar, and you can drag them and snap them to the edges."
+        },
+        {
+          "name": "taskbar",
+          "state": "on",
+          "ours": false,
+          "description": "StartBar set up like the Windows 11 taskbar",
+          "default": true,
+          "managed": false,
+          "label": "Taskbar",
+          "summary": "A bar along the bottom with a Start button, pinned apps and a clock, like the Windows 11 taskbar."
+        },
+        {
+          "name": "topbar",
+          "state": "on",
+          "ours": false,
+          "managed": true,
+          "description": "Omarchy's top bar loses the icons that StartBar shows (a look that never says ours)",
+          "default": true,
+          "label": "Tidy top bar",
+          "summary": "The top bar drops the network, sound and tray icons that the taskbar already shows."
+        },
+        {
+          "name": "switcher",
+          "state": "off",
+          "ours": false,
+          "description": "Windows-style Alt+Tab window switcher plugin",
+          "default": true,
+          "managed": false,
+          "label": "Alt+Tab switcher",
+          "summary": "Alt+Tab shows a Windows-style strip of your open windows to flip through."
+        },
+        {
+          "name": "redress",
+          "state": "off",
+          "ours": false,
+          "description": "keep the Windows look when you pick a plain theme in Omarchy's picker: it is dressed (./dress) and windows-THEME is set (a theme-set hook; opt in)",
+          "default": false,
+          "managed": false,
+          "label": "Keep the look on any theme",
+          "summary": "When you pick a plain theme, it is restyled for this look so the Windows style stays."
+        }
+      ],
+      "label": "Windows 11",
+      "tagline": "Taskbar at the bottom, Start menu, snapping",
+      "ownThemes": null
+    }
+  ]
+}

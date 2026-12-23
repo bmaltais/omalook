@@ -1,0 +1,165 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// One look as a picture card: its drawn desktop, its name, its tagline. The look in use has a 2 px accent ring and a check.
+// The keyboard cursor and the mouse share one highlight (`hasCursor`), set by the group that holds the cards (LookPicker).
+Item {
+  id: root
+
+  property string label: ""
+  property string tagline: ""
+  property string layout: "windows"
+  property var scheme: null
+  property bool selected: false
+  property bool hasCursor: false
+  property bool needsDownload: false     // not installed yet: it is fetched first
+  property string downloadText: ""
+  property bool blocked: false           // cannot be switched to; `tagline` says why
+  property bool working: false           // its command runs now: a spinner over the picture
+  property bool big: false               // the two large cards of the first-run page
+  property color foreground: Commons.Color.foreground
+  property string fontFamily: Style.font.family
+
+  readonly property alias picture: art
+
+  signal activated()
+  signal hovered(bool isHovered)
+
+  readonly property real ratio: big ? 0.5 : 0.6
+  readonly property real inset: Style.spacing.xs
+  readonly property real ringWidth: Math.max(1, Style.space(2))
+
+  implicitWidth: Style.space(150)
+  implicitHeight: frame.implicitHeight
+
+  CursorSurface {
+    id: frame
+    width: parent.width
+    height: parent.height
+    implicitHeight: texts.y + texts.height + root.inset + Style.spacing.xs
+    foreground: root.foreground
+    hasCursor: root.hasCursor
+    radius: Style.cornerRadius
+
+    Item {
+      id: pictureHolder
+      x: root.inset
+      y: root.inset
+      width: parent.width - root.inset * 2
+      height: Math.round(width * root.ratio)
+
+      MiniDesktop {
+        id: art
+        anchors.fill: parent
+        layout: root.layout
+        scheme: root.scheme
+      }
+
+      // the look in use
+      Rectangle {
+        visible: root.selected
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.spacing.md
+        width: Style.space(18)
+        height: width
+        radius: width / 2
+        color: Commons.Color.accent
+        Text {
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: "󰄬"
+          color: Commons.Color.background
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.bold: true
+        }
+      }
+
+      // a command runs for this look
+      Rectangle {
+        visible: root.working
+        anchors.fill: parent
+        color: Qt.rgba(0, 0, 0, 0.45)
+        Text {
+          id: spin
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: "󰑐"
+          color: "#ffffff"
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.display
+          RotationAnimator on rotation {
+            from: 0; to: 360; duration: Style.duration(1200); loops: Animation.Infinite
+            running: root.working && Style.duration(1200) > 0
+          }
+        }
+      }
+    }
+
+    Column {
+      id: texts
+      x: root.inset + Style.spacing.xs
+      y: pictureHolder.height + root.inset + Style.spacing.md
+      width: parent.width - (root.inset + Style.spacing.xs) * 2
+      spacing: Style.spacing.xxs
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: root.label
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: root.big ? Style.font.title : Style.font.bodySmall
+        font.bold: true
+      }
+      Text {
+        width: parent.width
+        visible: text !== ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        text: root.tagline
+        color: root.blocked ? Commons.Color.urgent : Qt.darker(root.foreground, 1.45)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        visible: root.needsDownload
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: root.downloadText
+        color: Qt.darker(root.foreground, 1.45)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    // the 2 px ring of the look in use, around its picture
+    Rectangle {
+      width: parent.width
+      height: pictureHolder.height + root.inset * 2
+      color: "transparent"
+      radius: Style.cornerRadius
+      border.width: root.ringWidth
+      border.color: Commons.Color.accent
+      opacity: root.selected ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: !root.blocked
+      cursorShape: root.blocked ? Qt.ArrowCursor : Qt.PointingHandCursor
+      onEntered: root.hovered(true)
+      onExited: root.hovered(false)
+      onClicked: root.activated()
+    }
+  }
+}

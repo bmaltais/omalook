@@ -18,6 +18,11 @@ function themeName(text) {
   return t
 }
 
+// The name Omarchy shows for a theme folder ("tokyo-night" is "Tokyo Night"), by the rule of omarchy-theme-list.
+function prettyName(text) {
+  return String(text).replace(/(^|-)([a-z])/g, function(m, dash, letter) { return dash + letter.toUpperCase() }).replace(/-/g, " ")
+}
+
 // "#rrggbb", with or without the #, in any case; "" when it is not a colour.
 function hexColor(text) {
   var t = String(text).trim()

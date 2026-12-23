@@ -15,7 +15,7 @@ esac
 jq -nc '["omalook"] + $ARGS.positional' --args -- "$@" >>"$state/calls.jsonl"
 echo "stub omalook: $*"
 echo "stub warning on stderr" >&2
-sleep 0.3
+sleep "$(cat "$state/hold" 2>/dev/null || echo 0.3)"
 if [[ -f $state/exit ]]; then code=$(cat "$state/exit"); rm -f "$state/exit"; exit "$code"; fi
 edit() { jq "$@" "$state/status.json" >"$state/status.new" && mv "$state/status.new" "$state/status.json"; }
 # shellcheck disable=SC2016  # jq programs: the $names are jq's

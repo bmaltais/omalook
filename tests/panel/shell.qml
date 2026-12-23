@@ -1,6 +1,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import QtTest
+import qs.Commons
 import qs.Commons as Commons
 import "omalook-panel"
 
@@ -14,19 +16,33 @@ ShellRoot {
   readonly property string stateDir: Quickshell.env("PANEL_STATE") || ""
   readonly property string outDir: Quickshell.env("PANEL_OUT") || ""
   property int failures: 0
+  property int closed: 0
 
   FloatingWindow {
     id: win
-    implicitWidth: 460
-    implicitHeight: 1400
+    implicitWidth: 520
+    implicitHeight: 2100
     color: Commons.Color.background
-    Content {
-      id: panel
-      anchors.fill: parent
-      anchors.margins: 12
-      foreground: Commons.Color.foreground
+    // the card, as the panel's window paints it behind the content (the pictures include it)
+    Rectangle {
+      id: card
+      width: parent.width
+      height: panel.height + Style.spacing.panelPadding * 2
+      color: Commons.Color.popups.background
+      Content {
+        id: panel
+        x: Style.spacing.panelPadding
+        y: Style.spacing.panelPadding
+        width: parent.width - Style.spacing.panelPadding * 2
+        height: Math.min(implicitHeight, win.height - Style.spacing.panelPadding * 2)
+        foreground: Commons.Color.foreground
+        onCloseRequested: root.closed++
+      }
     }
   }
+  TestCase { id: kt; name: "k"; when: false }
+  // A drill-in page for PageStack (the real ones come in later steps)
+  Component { id: testPage; Rectangle { implicitHeight: 120; color: "#334455" } }
 
   FileView { id: callsFile; path: root.stateDir + "/calls.jsonl"; blockLoading: true; printErrors: false }
 
@@ -61,11 +77,17 @@ ShellRoot {
     var before = 0
     step(name, function() { before = root.calls().length; check(fn() === false, name + ": refused") }, null, function() { check(root.calls().length === before, name + ": ran nothing") })
   }
+  // press a card the way a click does, and the button of the question the way a click does
+  function pressCard(index) { panel.picker.cardAt(index).activated() }
+  function pressSwitch() { panel.picker.box.primary.clicked(); return true }
+  function labels() { var out = []; for (var i = 0; i < panel.picker.entries.length; i++) out.push(panel.picker.cardAt(i).label); return out.join(",") }
   function grab(file) {
+    // wait for the fade of a busy page to end first
+    step("settle for " + file, null, function() { return Math.abs(panel.pages.opacity - (panel.dimmed ? 0.45 : 1)) < 0.01 && panel.picker.box.settled })
     step("picture " + file, function() {
       root.grabbed = false
       if (root.outDir === "") { root.grabbed = true; return }
-      panel.grabToImage(function(result) { result.saveToFile(root.outDir + "/" + file); root.grabbed = true })
+      card.grabToImage(function(result) { result.saveToFile(root.outDir + "/" + file); root.grabbed = true })
     }, function() { return root.grabbed })
   }
 
@@ -99,6 +121,9 @@ ShellRoot {
     else if (scenario === "fail") fail()
     else if (scenario === "nobin") nobin()
     else if (scenario === "slow") slow()
+    else if (scenario === "stock") stockLook()
+    else if (scenario === "busy") busyLook()
+    else if (scenario === "keys") keys()
   }
 
   function windows() {
@@ -118,10 +143,61 @@ ShellRoot {
       var redress = m.lookInfo.extras.filter(function(x) { return x.name === "redress" })[0]
       check(redress && redress.state === "off" && redress.description.indexOf("windows-THEME") >= 0, "the redress extra comes with its description")
     })
+    step("the look cards come from the JSON", null, null, function() {
+      var p = panel.picker
+      check(root.labels() === "macOS,Windows 11,Omarchy", "three cards, named by the JSON (and Omarchy for stock): " + root.labels())
+      check(p.cardAt(1).selected && !p.cardAt(0).selected && !p.cardAt(2).selected, "only the look in use is selected")
+      check(p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping" && p.cardAt(2).tagline === "Omarchy's own style", "taglines: " + p.cardAt(1).tagline)
+      check(p.cardAt(1).layout === "windows" && p.cardAt(0).layout === "macos" && p.cardAt(2).layout === "omarchy", "each is drawn in its own layout")
+      check(p.cardAt(1).scheme !== null && p.cardAt(1).picture.colours.accent.toString() === "#e85260", "an installed look is drawn in its own colours")
+      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.accent.toString() === p.cardAt(0).picture.fallbacks.macos.accent, "a look that is not installed is drawn in fallback colours")
+      check(p.cardAt(0).needsDownload && !p.cardAt(1).needsDownload, "only the missing one says it downloads first")
+      check(panel.caption === "Windows 11 · Frost", "the caption names the look and the colours: " + panel.caption)
+      check(!panel.skeleton && !panel.errored && !panel.stock, "neither skeleton, error nor first run")
+    })
     grab("windows.png")
-    step("a confirmation", function() { panel.confirmLook = "macos"; panel.outputShown = true }, null, null)
+    step("a click on another look asks first", function() { root.pressCard(0) }, function() { return panel.picker.box.settled }, function() {
+      var b = panel.picker.box
+      check(panel.confirmLook === "macos" && b.open, "the question is open for macos")
+      check(b.title === "Switch to macOS?", "its title: " + b.title)
+      check(b.note.indexOf("https://example.invalid/omatosh") >= 0 && b.note.indexOf("a92daa95505a") >= 0 && b.note.indexOf("trust") >= 0, "it names the source, the commit and the trust: " + b.note)
+      check(root.calls().length === 0, "nothing ran yet")
+    })
     grab("windows-confirm.png")
-    step("close the confirmation", function() { panel.confirmLook = "" }, null, null)
+    step("Escape cancels it", function() { check(panel.closeOne() === "question", "Escape closed the question") }, null, function() {
+      check(panel.confirmLook === "" && !panel.picker.box.open && root.calls().length === 0, "closed, and nothing ran")
+    })
+    step("the order of Escape", function() {
+      panel.confirmLook = "macos"
+      panel.pages.push(testPage)
+    }, function() { return panel.pages.progress === 1 }, function() {
+      check(panel.pages.implicitHeight === 120 && panel.pages.drilled, "the drill-in page is shown, and the stack is as tall as it")
+      var order = []
+      order.push(panel.closeOne()); order.push(panel.closeOne())
+      var before = root.closed
+      order.push(panel.closeOne())
+      check(order.join(",") === "question,page,card" && root.closed === before + 1, "Escape closes the question, then the page, then the card: " + order.join(","))
+    })
+    step("back on the main page", null, function() { return panel.pages.progress === 0 }, function() { check(!panel.pages.drilled && panel.pages.implicitHeight === panel.pages.mainImplicitHeight, "the main page is back") })
+    step("ask again", function() { root.pressCard(0) }, function() { return panel.confirmLook === "macos" }, null)
+    action("a look that is not installed asks for --yes", function() { return root.pressSwitch() }, ["omalook", "set", "macos", "--yes"])
+    step("the result", null, null, function() {
+      check(panel.model.status.look === "macos" && panel.model.canDress, "macos can dress, as omatosh reports now")
+      check(panel.footerLine.visible && !panel.footerLine.failed && panel.footerLine.text === "macOS is in use", "the footer says so: " + panel.footerLine.text)
+      check(panel.picker.activeFocus, "the keyboard is back on the look cards")
+      check(panel.picker.cardAt(0).selected && !panel.picker.cardAt(1).selected, "macos is the one selected now")
+    })
+    step("an installed look", function() { root.pressCard(1) }, function() { return panel.confirmLook === "windows" }, null)
+    action("an installed look needs no --yes", function() { return root.pressSwitch() }, ["omalook", "set", "windows"])
+    step("stock asks too", function() { root.pressCard(2) }, function() { return panel.confirmLook === "stock" }, function() {
+      check(panel.picker.box.title === "Go back to Omarchy?" && panel.picker.box.note === "", "go back to Omarchy: " + panel.picker.box.title)
+    })
+    action("stock", function() { return root.pressSwitch() }, ["omalook", "set", "stock"])
+    step("stock shows the first-run page", null, null, function() {
+      check(panel.stock && panel.picker.welcome && panel.picker.entries.length === 2 && panel.picker.columns === 2, "the first-run page: " + root.labels())
+    })
+    action("back to windows", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
+    step("keep a result on show long enough for the pictures", function() { panel.doneMs = 1500; panel.outputShown = true }, null, null)
     action("extras off", function() { return panel.model.setExtra("floating", false) }, ["omalook", "extras", "off", "floating"])
     step("what the extras action left", null, null, function() {
       var m = panel.model
@@ -132,11 +208,6 @@ ShellRoot {
     })
     grab("windows-log.png")
     action("extras on", function() { return panel.model.setExtra("switcher", true) }, ["omalook", "extras", "on", "switcher"])
-    action("a look that is not installed asks for --yes", function() { return panel.model.setLook("macos") }, ["omalook", "set", "macos", "--yes"])
-    step("the look is macos now", null, null, function() { check(panel.model.status.look === "macos" && panel.model.canDress, "macos can dress, as omatosh reports now") })
-    action("an installed look needs no --yes", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
-    action("stock", function() { return panel.model.setLook("stock") }, ["omalook", "set", "stock"])
-    action("back to windows", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
 
     // what is typed or listed never becomes an option or a command
     refused("a theme that starts with a dash", function() { return panel.model.dressTheme("-x") })
@@ -221,6 +292,12 @@ ShellRoot {
       check(m.canDress && m.canAccent, "macos can dress and set an accent, as omatosh reports now")
       check(m.dressed.length > 0 && m.available.length > 0 && m.accent !== null, "its dressed themes, available themes and accent were read")
     })
+    step("its cards", null, null, function() {
+      var p = panel.picker
+      check(root.labels() === "macOS,Windows 11,Omarchy" && p.cardAt(0).selected && !p.cardAt(1).selected, "macOS is the look in use: " + root.labels())
+      check(p.cardAt(0).scheme !== null && p.cardAt(1).scheme !== null, "both installed looks are drawn in their own colours")
+      check(panel.caption === "macOS · Glassy", "the caption: " + panel.caption)
+    })
     grab("macos.png")
   }
 
@@ -233,13 +310,34 @@ ShellRoot {
       check(m.logText.indexOf("stub omalook") >= 0, "its output is kept")
       check(m.lookInfo.extras.filter(function(x) { return x.name === "floating" })[0].state === "on", "the data was read again, and floating is still on")
     })
-    step("the panel is usable again", function() { panel.outputShown = true }, null, function() { check(!panel.model.busy, "not busy") })
+    step("ask to switch", function() { root.pressCard(0) }, function() { return panel.confirmLook === "macos" }, null)
+    step("the next command fails", function() { root.failNext() }, null, null)
+    action("switch, and fail", function() { return root.pressSwitch() }, ["omalook", "set", "macos", "--yes"])
+    step("the failure stays in the footer", null, null, function() {
+      var f = panel.footerLine
+      check(f.visible && f.failed && f.text === "Couldn't switch to macOS", "it says what failed: " + f.text)
+      check(f.detailsAvailable && f.toggle.visible, "Details is offered")
+      check(panel.model.status.look === "windows", "the look did not change")
+      check(panel.picker.enabled && panel.picker.activeFocus, "the cards work again and have the keyboard")
+    })
+    step("details", function() { panel.footerLine.toggle.clicked() }, null, function() {
+      check(panel.outputShown && panel.footerLine.details.indexOf("Exit status 3") === 0 && panel.footerLine.details.indexOf("stub omalook: set macos --yes") >= 0, "Details shows the exit status and the output tail: " + panel.footerLine.details)
+    })
     grab("failed.png")
+    step("it stays", null, function() { return Date.now() - root.since > 300 }, function() { check(panel.footerLine.visible && panel.footerLine.failed, "still there") })
   }
+  // The stub fails the next action with 3 when $PANEL_STATE/exit says so.
+  function failNext() { exitFile.path = root.stateDir + "/exit"; exitFile.setText("3\n"); exitFile.waitForJob() }
+  FileView { id: exitFile; blockLoading: true; printErrors: false; atomicWrites: false }
 
   function slow() {
     var late = 0
-    step("open with a reader that is too slow", function() { panel.model.readTimeout = 500; panel.shown = true }, function() { return !panel.model.busy && panel.model.readError !== "" }, function() {
+    step("the first read is pending", function() { panel.model.readTimeout = 500; panel.shown = true }, null, function() {
+      check(panel.skeleton && !panel.errored && !panel.model.loaded, "grey blocks stand in for the page")
+      check(!panel.picker.visible && !panel.footerLine.visible, "no cards, no footer yet")
+    })
+    grab("skeleton.png")
+    step("open with a reader that is too slow", null, function() { return !panel.model.busy && panel.model.readError !== "" }, function() {
       check(panel.model.readError === "error.status" && !panel.model.loaded, "the watchdog gave up")
       late = Date.now()
     }, 6000)
@@ -248,10 +346,91 @@ ShellRoot {
     }, 8000)
   }
 
+  // First run: no look chosen. Two large cards; a look that is not installed says where it comes from.
+  function stockLook() {
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      var p = panel.picker
+      check(panel.stock && p.welcome && p.columns === 2, "the first-run page")
+      check(root.labels() === "macOS,Windows 11", "two cards, named by the JSON: " + root.labels())
+      check(p.cardAt(0).big && p.cardAt(0).tagline === "Menu bar on top, dock, rounded glass" && p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping", "with their taglines")
+      check(!p.cardAt(0).selected && !p.cardAt(1).selected, "none is selected")
+      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.background.toString() === p.cardAt(0).picture.fallbacks.macos.background, "not installed: drawn in fallback colours")
+      check(panel.caption === "Omarchy · Tokyo Night", "the caption: " + panel.caption)
+    })
+    grab("stock.png")
+    step("ask for macOS", function() { root.pressCard(0) }, function() { return panel.picker.box.settled }, function() {
+      check(panel.picker.box.note.indexOf("https://example.invalid/omatosh") >= 0 && panel.picker.box.title === "Switch to macOS?", "it names the source: " + panel.picker.box.note)
+    })
+    grab("stock-confirm.png")
+    step("Escape", function() { panel.closeOne() }, null, function() { check(panel.confirmLook === "" && root.calls().length === 0, "cancelled, nothing ran") })
+    step("ask for Windows", function() { root.pressCard(1) }, function() { return panel.confirmLook === "windows" }, null)
+    action("switch", function() { return root.pressSwitch() }, ["omalook", "set", "windows", "--yes"])
+    step("now a look is in use", null, null, function() { check(!panel.stock && panel.picker.cardAt(1).selected && panel.picker.entries.length === 3, "the page has the three cards") })
+  }
+
+  // One action at a time: everything else is dimmed and off, and the footer says what runs.
+  function busyLook() {
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("ask", function() { root.pressCard(0) }, function() { return panel.confirmLook === "macos" }, null)
+    step("switch", function() { root.pressSwitch() }, function() { return panel.model.acting && panel.pages.opacity < 0.5 && panel.footerLine.visible }, function() {
+      check(panel.dimmed && !panel.picker.enabled && !panel.refreshButton.enabled, "the page is dimmed and its controls are off")
+      check(panel.picker.cardAt(0).working && !panel.picker.cardAt(1).working, "the pressed card has the spinner")
+      check(panel.footerLine.busy && panel.footerLine.text === "Switching to macOS… this can take a minute", "the footer says what runs: " + panel.footerLine.text)
+      check(panel.model.setExtra("floating", false) === false && panel.model.setLook("stock") === false, "a second command is refused")
+    })
+    grab("busy.png")
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(!panel.dimmed && panel.picker.enabled && panel.refreshButton.enabled, "everything is back")
+      check(panel.picker.activeFocus, "the keyboard went back to the look cards")
+    }, 12000)
+    step("the result goes by itself", function() { panel.doneMs = 300 ; panel.noteResult() }, function() { return !panel.doneVisible }, function() { check(!panel.footerLine.visible, "the footer is empty again") })
+  }
+
+  // The keyboard, with real key events sent to the window (QtTest): the look cards are one Tab stop, arrows move, Enter asks,
+  // Escape cancels, and the keyboard comes back to the cards when a command ends.
+  function keys() {
+    var p = panel.picker
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("focus the cards", function() { p.forceActiveFocus() }, null, function() {
+      check(p.activeFocus && p.cursor === 1, "the cursor starts on the look in use")
+      check(p.cardAt(1).hasCursor && !p.cardAt(0).hasCursor && !p.cardAt(2).hasCursor, "one card shows it")
+    })
+    step("arrows", function() { kt.keyClick(Qt.Key_Right) }, null, function() { check(p.cursor === 2, "Right: 2") })
+    step("Right at the end", function() { kt.keyClick(Qt.Key_Right) }, null, function() { check(p.cursor === 2, "Right at the end stays") })
+    step("Left twice", function() { kt.keyClick(Qt.Key_Left); kt.keyClick(Qt.Key_Left) }, null, function() { check(p.cursor === 0 && p.cardAt(0).hasCursor && !p.cardAt(1).hasCursor, "Left, Left: 0, and the highlight moved") })
+    step("l", function() { kt.keyClick("l") }, null, function() { check(p.cursor === 1, "l is Right") })
+    step("Enter on the look in use", function() { kt.keyClick(Qt.Key_Return) }, null, function() { check(panel.confirmLook === "" && root.calls().length === 0, "asks nothing") })
+    step("Tab leaves the group in one press", function() { kt.keyClick(Qt.Key_Tab) }, null, function() { check(!p.activeFocus, "Tab went to the next group, not to the next card") })
+    step("Shift+Tab comes back", function() { kt.keyClick(Qt.Key_Backtab) }, null, function() { check(p.activeFocus && p.cursor === 1, "back on the cards, at the look in use") })
+    step("Space on another look asks", function() { kt.keyClick(Qt.Key_Left); kt.keyClick(Qt.Key_Space) }, function() { return p.box.primary.activeFocus }, function() {
+      check(panel.confirmLook === "macos", "the question is about macos")
+      check(p.box.primary.activeFocus, "the keyboard is on its filled button")
+    })
+    step("Escape", function() { kt.keyClick(Qt.Key_Escape) }, null, function() {
+      check(panel.confirmLook === "" && p.activeFocus && root.calls().length === 0 && root.closed === 0, "cancelled, the cards have the keyboard, nothing ran, the card stayed open")
+    })
+    step("Enter asks again", function() { kt.keyClick(Qt.Key_Return) }, function() { return p.box.primary.activeFocus }, null)
+    step("Enter runs it", function() { kt.keyClick(Qt.Key_Return) }, function() { return panel.model.acting }, null)
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(root.last() === JSON.stringify(["omalook", "set", "macos", "--yes"]), "it ran omalook set macos --yes: " + root.last())
+      check(p.activeFocus && p.cursor === 0, "the cards have the keyboard, on the look now in use")
+    }, 12000)
+    step("Escape with nothing open closes the card", function() { kt.keyClick(Qt.Key_Escape) }, null, function() { check(root.closed === 1, "the card asked to close") })
+  }
+
   function nobin() {
     step("open with no omalook", function() { panel.shown = true }, function() { return !panel.model.busy && panel.model.readError !== "" }, function() {
       check(panel.model.readError === "error.status" && !panel.model.loaded, "it says it could not read omalook")
     }, 6000)
+    step("the error page", null, null, function() {
+      check(panel.errored && !panel.skeleton && !panel.stock, "the first read failed: the error page replaces the page")
+      check(panel.retryButton.visible && !panel.picker.visible, "Try again is there, the look cards are not")
+    })
+    step("details", function() { panel.errorDetailsShown = true }, null, null)
     grab("nobin.png")
+    step("Try again reads again", function() { panel.retryButton.clicked() }, function() { return panel.model.busy }, function() {
+      check(!panel.retryButton.enabled, "Try again is off while it reads")
+    })
+    step("and fails again", null, function() { return !panel.model.busy }, function() { check(panel.errored && panel.model.readError === "error.status", "still the error page") })
   }
 }

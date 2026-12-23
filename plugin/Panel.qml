@@ -3,8 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The omalook settings panel: a bar icon and a card to switch the desktop look, turn its extras on and off, dress themes in it
-// and set its accent colour. The card (Content.qml) only shows what omalook reports and runs omalook commands (Model.qml).
+// The omalook settings panel (Appearance): a bar icon and a card to switch the desktop look, turn its extras on and off, dress
+// themes in it and set its accent colour. The card (Content.qml) only shows what omalook reports and runs omalook commands (Model.qml).
 // Open it with the icon, or: omalook panel open (omarchy-shell shell toggle io.github.bmaltais.omalook-panel).
 Panel {
   id: root
@@ -43,7 +43,8 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(440))
+    padding: Style.spacing.panelPadding
+    contentWidth: panel.fittedContentWidth(Style.space(520))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: Content {
