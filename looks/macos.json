@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "c00685cb8682e27a656a40f1574b32753bc9059f"
+    "commit": "e8eb9cc531df690a09f0469228471724eba96cc0"
   },
   "install": [
     "./install.sh",
@@ -51,10 +51,10 @@
       },
       {
         "name": "menubar",
-        "description": "the bar as a macOS menu bar: frosted-glass background, on top, clock like Tue 23 Dec 14:05 (when it has a format of its own); put back on off",
+        "description": "the bar as a macOS menu bar: frosted-glass background, on top, clock at the far right like Tue 23 Dec 14:05 (the format only when it has one of its own); put back on off",
         "default": true,
         "label": "Menu bar",
-        "summary": "Makes the top bar a slim frosted menu bar, and a clock like Tue 23 Dec 14:05 when the clock has a format of its own."
+        "summary": "Makes the top bar a slim frosted menu bar with the clock at the far right, like Tue 23 Dec 14:05 when the clock has a format of its own."
       }
     ]
   }
