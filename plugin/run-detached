@@ -59,7 +59,7 @@ proc_start() {
 # alive PID START: this pid is a run-detached process that started when the job says.
 alive() {
   [[ $1 =~ ^[0-9]+$ && -r /proc/$1/cmdline && -n ${2:-} && $(proc_start "$1") == "$2" ]] || return 1
-  tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -qF run-detached
+  tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -qF run-detached
 }
 
 job_alive() {

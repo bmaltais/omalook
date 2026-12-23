@@ -102,6 +102,9 @@ FocusScope {
     chosen(entry.name)
   }
 
+  // the list can shrink under a focused card (a refresh): the cursor never points past its last card
+  onEntriesChanged: if (cursor >= entries.length) cursor = entries.length - 1
+
   onAskedChanged: if (asked === null && question.activeFocus) takeFocus()
 
   onActiveFocusChanged: {
