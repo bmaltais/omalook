@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "name": "windows",
   "title": "Windows 11 look (omadows)",
+  "label": "Windows 11",
+  "tagline": "Taskbar at the bottom, Start menu, snapping",
   "marker": ".omadows",
   "themes": {
     "dark": "omadows",
@@ -9,7 +11,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "239fecd794d4092f373a1b02c221544dda47f148"
+    "commit": "122433053ecfebd0f758a8ff2b6d99ba77113e2c"
   },
   "install": [
     "./install.sh",
@@ -35,36 +37,50 @@
       {
         "name": "floating",
         "description": "new windows float, with titlebars, drag and snap",
+        "label": "Floating windows",
+        "summary": "New windows float with a title bar, and you can drag them and snap them to the edges.",
         "default": true
       },
       {
         "name": "taskview",
         "description": "Windows-style Win+Tab Task View (the omaview plugin, fetched from its own repo at a pinned commit; Omarchy's next/previous workspace move to Super+Ctrl+Right/Left)",
+        "label": "Task View (Win+Tab)",
+        "summary": "Win+Tab shows all your windows and desktops at once, like Task View in Windows.",
         "default": true
       },
       {
         "name": "taskbar",
         "description": "StartBar set up like the Windows 11 taskbar",
+        "label": "Taskbar",
+        "summary": "A bar along the bottom with a Start button, pinned apps and a clock, like the Windows 11 taskbar.",
         "default": true
       },
       {
         "name": "topbar",
         "description": "Omarchy's top bar loses the network, bluetooth, audio and tray icons that StartBar's Quick Settings and ^ tray overflow show (only with a StartBar that has them; plugin widgets stay)",
+        "label": "Tidy top bar",
+        "summary": "The top bar drops the network, sound and tray icons that the taskbar already shows.",
         "default": true
       },
       {
         "name": "appearance",
         "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once; leave parts out with words in ~/.config/omadows/appearance-skip)",
+        "label": "Windows style in apps",
+        "summary": "Apps get the Windows 11 look, with its icons, cursor and font.",
         "default": true
       },
       {
         "name": "switcher",
         "description": "Windows-style Alt+Tab window switcher plugin",
+        "label": "Alt+Tab switcher",
+        "summary": "Alt+Tab shows a Windows-style strip of your open windows to flip through.",
         "default": true
       },
       {
         "name": "redress",
         "description": "keep the Windows look when you pick a plain theme in Omarchy's picker: it is dressed (./dress) and windows-THEME is set (a theme-set hook; opt in)",
+        "label": "Keep the look on any theme",
+        "summary": "When you pick a plain theme, it is restyled for this look so the Windows style stays.",
         "default": false
       }
     ]
