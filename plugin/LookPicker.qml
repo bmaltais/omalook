@@ -3,16 +3,15 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 
-// The Look section: a picture card for each look, and the inline question that follows a press. With no look chosen yet
-// (`welcome`) it is the first-run page: two large cards. It owns nothing but where the keyboard cursor is; what is asked is
-// `confirmLook`, set by the panel, and what is decided goes back to it by `confirmed` and `cancelled`.
+// The Look section: a picture card for each look, then Omarchy's own (the one marked while no look is in use), and the inline
+// question that follows a press. It owns nothing but where the keyboard cursor is; what is asked is `confirmLook`, set by the
+// panel, and what is decided goes back to it by `confirmed` and `cancelled`.
 // The cards are one Tab stop: arrows (or h and l) move the cursor, Enter or Space press the card under it.
 FocusScope {
   id: root
 
   property var looks: []                // status.looks: name, label, tagline, ownThemes, installState, source
   property string current: ""           // the look in use ("stock" for none)
-  property bool welcome: false          // no look in use: the large first-run cards
   property bool busy: false
   property string workingLook: ""       // the look whose switch runs now
   property string confirmLook: ""
@@ -42,14 +41,14 @@ FocusScope {
     name: "stock", label: strings.t("look.stock"), tagline: strings.t("look.stockTagline"),
     layout: "omarchy", scheme: null, installState: "installed", sourceGit: "", sourceCommit: ""
   })
-  // every look the status lists, in its order, then Omarchy's own; on the first-run page the choice is among the looks
+  // every look the status lists, in its order, then Omarchy's own
   readonly property var entries: {
     var list = []
     for (var i = 0; i < looks.length; i++) list.push(entryFor(looks[i]))
-    if (!welcome) list.push(stockEntry)
+    list.push(stockEntry)
     return list
   }
-  readonly property int columns: welcome ? 2 : 3
+  readonly property int columns: 3
   readonly property var asked: {
     for (var i = 0; i < entries.length; i++) if (entries[i].name === confirmLook) return entries[i]
     return null
@@ -133,8 +132,7 @@ FocusScope {
           blocked: modelData.installState === "foreign"
           layout: modelData.layout
           scheme: modelData.scheme
-          big: root.welcome
-          selected: !root.welcome && modelData.name === root.current
+          selected: modelData.name === root.current
           needsDownload: modelData.installState === "missing"
           downloadText: "󰇚  " + strings.t("look.download")
           working: root.workingLook === modelData.name

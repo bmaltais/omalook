@@ -18,7 +18,6 @@ Item {
   property string downloadText: ""
   property bool blocked: false           // cannot be switched to; `tagline` says why
   property bool working: false           // its command runs now: a spinner over the picture
-  property bool big: false               // the two large cards of the first-run page
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
 
@@ -27,7 +26,6 @@ Item {
   signal activated()
   signal hovered(bool isHovered)
 
-  readonly property real ratio: big ? 0.5 : 0.6
   readonly property real inset: Style.spacing.xs
   readonly property real ringWidth: Math.max(1, Style.space(2))
 
@@ -48,7 +46,7 @@ Item {
       x: root.inset
       y: root.inset
       width: parent.width - root.inset * 2
-      height: Math.round(width * root.ratio)
+      height: Math.round(width * 0.6)
 
       MiniDesktop {
         id: art
@@ -113,7 +111,7 @@ Item {
         text: root.label
         color: root.foreground
         font.family: root.fontFamily
-        font.pixelSize: root.big ? Style.font.title : Style.font.bodySmall
+        font.pixelSize: Style.font.bodySmall
         font.bold: true
       }
       Text {

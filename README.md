@@ -180,7 +180,9 @@ then the card.
    only if you trust it. The filled button runs `omalook set LOOK` (`--yes` added for a look that is not installed, the
    question having been the confirmation) or `omalook set stock`. The look cards are one Tab stop: arrows (or h and l) move
    among them, Enter or Space press. When a command ends the keyboard goes back to what was pressed.
-   With no look in use ("stock") the page is a welcome instead: *Choose a look for your desktop*, two large cards.
+   With no look in use ("stock") the page is the same, with the same three cards and the Omarchy one marked; the sections
+   below the cards (extras, themes, accent) are empty, as stock has no extras and nothing to dress, and the line under the
+   cards says that Omarchy's own style is what you have now. Pressing the card already in use does nothing.
 2. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
    spinner and what runs ("Switching to macOS…"); a failure ("Couldn't switch to macOS") takes the urgent colour and stays until
    the next command. *Details* opens the exit status and the tail of the command's output.
@@ -345,7 +347,7 @@ keys, a pin changed in one look being global, omadows' old `taskbar-memory.json`
 `tests/panel/run.sh` loads the panel's QML offscreen in a scratch shell (`quickshell` with `QT_QPA_PLATFORM=offscreen`, no
 display) against a stub `omalook`: the model reads the JSON, runs every action with the exact argument list expected, refuses
 every bad name, URL and colour, and survives a failing command and a missing `omalook`; the Look cards render from the
-fixtures (Windows, macOS, first run), a click asks and Escape cancels with nothing run, the busy page is dimmed and off, the
+fixtures (Windows, macOS, no look in use), a click asks and Escape cancels with nothing run, the busy page is dimmed and off, the
 failure stays in the footer, the error and skeleton states show, and a keyboard scenario sends real key events (QtTest) to
 the window; the plugin's strings are checked
 against `i18n/en.json`, and `qmllint` runs when there is one. `PANEL_OUT=DIR tests/panel/run.sh` also saves pictures of the

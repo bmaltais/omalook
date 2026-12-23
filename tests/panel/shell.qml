@@ -153,9 +153,12 @@ ShellRoot {
       check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.accent.toString() === p.cardAt(0).picture.fallbacks.macos.accent, "a look that is not installed is drawn in fallback colours")
       check(p.cardAt(0).needsDownload && !p.cardAt(1).needsDownload, "only the missing one says it downloads first")
       check(panel.caption === "Windows 11 · Frost", "the caption names the look and the colours: " + panel.caption)
-      check(!panel.skeleton && !panel.errored && !panel.stock, "neither skeleton, error nor first run")
+      check(!panel.skeleton && !panel.errored && !panel.stock, "neither skeleton, error nor stock")
     })
     grab("windows.png")
+    step("a click on the look in use does nothing", function() { root.pressCard(1) }, null, function() {
+      check(panel.confirmLook === "" && !panel.picker.box.open && root.calls().length === 0, "no question, nothing ran")
+    })
     step("a click on another look asks first", function() { root.pressCard(0) }, function() { return panel.picker.box.settled }, function() {
       var b = panel.picker.box
       check(panel.confirmLook === "macos" && b.open, "the question is open for macos")
@@ -193,8 +196,8 @@ ShellRoot {
       check(panel.picker.box.title === "Go back to Omarchy?" && panel.picker.box.note === "", "go back to Omarchy: " + panel.picker.box.title)
     })
     action("stock", function() { return root.pressSwitch() }, ["omalook", "set", "stock"])
-    step("stock shows the first-run page", null, null, function() {
-      check(panel.stock && panel.picker.welcome && panel.picker.entries.length === 2 && panel.picker.columns === 2, "the first-run page: " + root.labels())
+    step("stock is the same page, with Omarchy marked", null, null, function() {
+      check(panel.stock && panel.picker.entries.length === 3 && panel.picker.cardAt(2).selected && !panel.picker.cardAt(1).selected, "three cards, Omarchy marked: " + root.labels())
     })
     action("back to windows", function() { return panel.model.setLook("windows") }, ["omalook", "set", "windows"])
     step("keep a result on show long enough for the pictures", function() { panel.doneMs = 1500; panel.outputShown = true }, null, null)
@@ -346,26 +349,50 @@ ShellRoot {
     }, 8000)
   }
 
-  // First run: no look chosen. Two large cards; a look that is not installed says where it comes from.
+  // No look in use ("stock"): the same page and the same three cards as for any look, Omarchy's the one marked.
   function stockLook() {
+    var p = panel.picker
     step("open", function() { panel.shown = true }, root.ready, function() {
-      var p = panel.picker
-      check(panel.stock && p.welcome && p.columns === 2, "the first-run page")
-      check(root.labels() === "macOS,Windows 11", "two cards, named by the JSON: " + root.labels())
-      check(p.cardAt(0).big && p.cardAt(0).tagline === "Menu bar on top, dock, rounded glass" && p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping", "with their taglines")
-      check(!p.cardAt(0).selected && !p.cardAt(1).selected, "none is selected")
+      check(panel.stock && p.columns === 3 && p.entries.length === 3, "the usual page with three cards")
+      check(root.labels() === "macOS,Windows 11,Omarchy", "the same cards in the same order: " + root.labels())
+      check(p.cardAt(0).tagline === "Menu bar on top, dock, rounded glass" && p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping" && p.cardAt(2).tagline === "Omarchy's own style", "with their taglines")
+      check(p.cardAt(2).selected && !p.cardAt(0).selected && !p.cardAt(1).selected, "Omarchy is the one marked")
       check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.background.toString() === p.cardAt(0).picture.fallbacks.macos.background, "not installed: drawn in fallback colours")
       check(panel.caption === "Omarchy · Tokyo Night", "the caption: " + panel.caption)
+      check(p.visible && !panel.skeleton && !panel.errored, "no welcome page")
+      check(panel.model.lookInfo === null && !panel.model.canDress && !panel.model.lookInstalled, "no look extras, nothing to dress")
+    })
+    step("the sections below the cards are empty", null, null, function() {
+      var texts = []
+      var walk = function(item) {
+        if (!item || !item.visible) return
+        if (item.text !== undefined && typeof item.text === "string" && item.text !== "" && item.width > 0) texts.push(item.text)
+        for (var i = 0; i < item.children.length; i++) walk(item.children[i])
+      }
+      walk(panel.pages)
+      var joined = texts.join("|")
+      check(joined.indexOf("Choose a look for your desktop") < 0 && joined.toLowerCase().indexOf("dress") < 0 && joined.toLowerCase().indexOf("themes") < 0, "no welcome, dress or themes text: " + joined)
+      check(joined.indexOf("Pick a look to change your windows, bar and shortcuts. Omarchy's own style is what you have now.") >= 0, "the help line for stock: " + joined)
+      check(panel.model.status.look === "stock" && joined.indexOf("It takes about a minute") < 0, "not the help line of the other looks")
     })
     grab("stock.png")
+    step("focus the cards", function() { p.forceActiveFocus() }, null, function() {
+      check(p.activeFocus && p.cursor === 2 && p.cardAt(2).hasCursor, "the cursor starts on Omarchy")
+    })
+    step("arrows reach all three", function() { kt.keyClick(Qt.Key_Left); kt.keyClick(Qt.Key_Left) }, null, function() { check(p.cursor === 0 && p.cardAt(0).hasCursor, "Left, Left: macOS") })
+    step("and back", function() { kt.keyClick(Qt.Key_Right) }, null, function() { check(p.cursor === 1, "Right: Windows 11") })
+    step("Right to Omarchy, and no further", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right) }, null, function() { check(p.cursor === 2, "Omarchy is the last") })
+    step("Enter on the active card does nothing", function() { kt.keyClick(Qt.Key_Return) }, null, function() { check(panel.confirmLook === "" && root.calls().length === 0, "asks nothing, runs nothing") })
+    step("a click on the active card does nothing", function() { root.pressCard(2) }, null, function() { check(panel.confirmLook === "" && !p.box.open && root.calls().length === 0, "asks nothing, runs nothing") })
     step("ask for macOS", function() { root.pressCard(0) }, function() { return panel.picker.box.settled }, function() {
-      check(panel.picker.box.note.indexOf("https://example.invalid/omatosh") >= 0 && panel.picker.box.title === "Switch to macOS?", "it names the source: " + panel.picker.box.note)
+      check(p.box.note.indexOf("https://example.invalid/omatosh") >= 0 && p.box.title === "Switch to macOS?", "it names the source: " + p.box.note)
+      check(p.box.body === "Your windows, bar, shortcuts and colours change. It takes about a minute.", "the usual text, not the Omarchy one: " + p.box.body)
     })
     grab("stock-confirm.png")
     step("Escape", function() { panel.closeOne() }, null, function() { check(panel.confirmLook === "" && root.calls().length === 0, "cancelled, nothing ran") })
     step("ask for Windows", function() { root.pressCard(1) }, function() { return panel.confirmLook === "windows" }, null)
     action("switch", function() { return root.pressSwitch() }, ["omalook", "set", "windows", "--yes"])
-    step("now a look is in use", null, null, function() { check(!panel.stock && panel.picker.cardAt(1).selected && panel.picker.entries.length === 3, "the page has the three cards") })
+    step("now a look is in use", null, null, function() { check(!panel.stock && panel.picker.cardAt(1).selected && !panel.picker.cardAt(2).selected && panel.picker.entries.length === 3, "Windows is marked now") })
   }
 
   // One action at a time: everything else is dimmed and off, and the footer says what runs.

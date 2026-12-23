@@ -351,22 +351,9 @@ FocusScope {
           }
         }
 
-        // ---- first run: no look chosen yet
-        Text {
-          visible: root.stock
-          width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: strings.t("look.welcome")
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.heading
-          font.bold: true
-        }
-
         // ---- the look
         PanelSectionHeader {
-          visible: root.model.loaded && !root.stock
+          visible: root.model.loaded
           width: parent.width
           text: strings.t("look.header").toUpperCase()
           font.letterSpacing: 1.2
@@ -380,7 +367,6 @@ FocusScope {
           enabled: !root.busy
           looks: root.looks
           current: root.model.status ? root.model.status.look : ""
-          welcome: root.stock
           busy: root.busy
           workingLook: root.model.activity && root.model.activity.kind === "look" ? root.model.activity.arg : ""
           confirmLook: root.confirmLook
@@ -395,7 +381,7 @@ FocusScope {
           width: parent.width
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
-          text: root.stock ? strings.t("look.welcomeNote") : strings.t("look.hint")
+          text: root.stock ? strings.t("look.stockHint") : strings.t("look.hint")
           color: root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
