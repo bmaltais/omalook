@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "4c9add92f049472352518bca33a4d23044dec4a3"
+    "commit": "031ac40809653da8cb30d1caebdf2bc91bf82f1c"
   },
   "install": [
     "./install.sh",
