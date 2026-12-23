@@ -9,7 +9,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "a92daa95505a883c4c31eb6bedf9215e9440ea2d"
+    "commit": "3ddd6369f559a0526c766dfc6e8fbce1ded161dc"
   },
   "install": [
     "./install.sh",
@@ -19,6 +19,14 @@
     "./uninstall.sh"
   ],
   "previousState": "extras",
+  "dress": {
+    "command": [
+      "./dress"
+    ],
+    "accentCommand": [
+      "./accent"
+    ]
+  },
   "extras": {
     "command": [
       "./extras"
