@@ -38,12 +38,14 @@ fi
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
   local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
-  mkdir -p "$state" "$home/.config/omarchy/themes" "$home/.local/state/omarchy"
-  for t in frost nord glassy omadows windows-frost windows-nord windows-sleighride; do mkdir -p "$home/.config/omarchy/themes/$t"; done
+  local avail_file=available.json
+  if [[ $name == one ]]; then avail_file=available-one.json; fi
+  mkdir -p "$state" "$home/.local/state/omarchy"
   mkdir -p "$home/.local/state/omarchy/current/theme"
   cp "$here/fixtures/theme/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
   cp "$here/fixtures/$fixture" "$state/status.json"
   cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
+  cp "$here/fixtures/$avail_file" "$state/available.json"
   [[ -z $code ]] || echo "$code" >"$state/exit"
   [[ $name != slow ]] || echo 2 >"$state/slow"
   if [[ $bin == bin ]]; then path=$here/bin:/usr/bin:/bin; else path=/usr/bin:/bin; fi
@@ -73,13 +75,14 @@ run_scenario macos macos.status.json
 run_scenario fail windows.status.json bin 3
 run_scenario nobin windows.status.json nobin
 run_scenario slow windows.status.json
+run_scenario one windows.status.json
 
 # every string the panel uses is in en.json, and every string in en.json is used
 used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)
 used+=$'\n'$(grep -rhoE '"(error|activity)\.[a-zA-Z]+"' "$root"/plugin/*.qml | tr -d '"' | sort -u)
 used+=$'\n'$(grep -oE '"(activity|error)\.[a-zA-Z]*' "$root"/plugin/*.qml | sed 's/.*"//' | sort -u)
-for kind in look extraOn extraOff dress redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
-for k in status error.dress error.accent; do used+=$'\n'"error.${k#error.}"; done
+for kind in look extraOn extraOff dress dressAll refreshStale redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
+for k in error.dress error.available error.accent; do used+=$'\n'"$k"; done
 used=$(echo "$used" | sed '/^$/d' | sort -u)
 have=$(jq -r 'keys[]' "$root/plugin/i18n/en.json" | sort -u)
 missing=$(comm -23 <(echo "$used") <(echo "$have") | grep -v '^activity\.$' | grep -v '^error\.$' || true)

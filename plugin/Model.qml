@@ -1,11 +1,10 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Qt.labs.folderlistmodel
 import "Validate.js" as Validate
 
 // What the panel knows and does. It has no logic of its own: everything it shows is read from omalook's JSON
-// (`status --json`, `dress --list --json`, `accent --status --json`) and every action is one omalook command, run as an argv
+// (`status --json`, `dress --list --json`, `dress --available --json`, `accent --status --json`) and every action is one omalook command, run as an argv
 // array (no shell, so a theme name or a URL that was typed cannot become a command). One command at a time; after each, the
 // JSON is read again.
 Item {
@@ -13,13 +12,13 @@ Item {
   visible: false
 
   readonly property string homeDir: Quickshell.env("HOME") || ""
-  readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || ""
   // The shell does not always have ~/.local/bin (where omalook's install.sh puts it) on its PATH.
   readonly property string searchPath: homeDir + "/.local/bin:" + (Quickshell.env("PATH") || "/usr/local/bin:/usr/bin:/bin")
 
   // ---- what omalook said
   property var status: null
   property var dressed: []
+  property var available: []           // installed themes that could be dressed (dress --available --json), dressed or not
   property var accent: null
   property string readError: ""        // a key of i18n/en.json, or ""
   property bool loaded: false
@@ -33,36 +32,16 @@ Item {
   readonly property bool canDress: lookInstalled && lookInfo.dress === true
   readonly property bool canAccent: canDress && lookInfo.accent === true
 
-  // Installed themes that can be dressed: not a dressed theme, not a theme of a look, whose folder name is safe to pass on.
-  readonly property var installable: {
-    var seen = {}, skip = {}, names = []
-    for (var d = 0; d < dressed.length; d++) skip[dressed[d].name] = true
-    if (status) for (var l = 0; l < status.looks.length; l++) {
-      var themes = status.looks[l].themes || {}
-      for (var key in themes) skip[themes[key]] = true
-    }
-    var models = [userThemes, stockThemes]
-    for (var m = 0; m < models.length; m++) for (var i = 0; i < models[m].count; i++) {
-      var name = String(models[m].get(i, "fileName"))
-      if (seen[name] || skip[name] || Validate.themeName(name) === "") continue
-      seen[name] = true
-      names.push(name)
-    }
-    return names.sort()
-  }
-
-  FolderListModel {
-    id: userThemes
-    folder: "file://" + encodeURI(root.homeDir + "/.config/omarchy/themes")
-    showFiles: false
-    showDotAndDotDot: false
-  }
-  FolderListModel {
-    id: stockThemes
-    folder: root.omarchyPath === "" ? "" : "file://" + encodeURI(root.omarchyPath + "/themes")
-    showFiles: false
-    showDotAndDotDot: false
-  }
+  // Themes the user installed (the Omarchy marketplace, `omarchy theme install`) that are not dressed yet.
+  readonly property var undressed: available.filter(function(r) { return r.origin === "user" && !r.dressed })
+  // Dress all only does the ones that can be dressed, and is worth a button when it saves a click.
+  readonly property int undressedReady: undressed.filter(function(r) { return r.canDress }).length
+  readonly property bool canDressAll: undressedReady >= 2
+  // Omarchy's own themes (and the packaged ones) that are not dressed yet: the "Dress a theme you have" list.
+  readonly property var installable: available.filter(function(r) { return r.origin !== "user" && !r.dressed && r.canDress })
+    .map(function(r) { return r.name }).sort()
+  // Dressed themes whose source theme changed since.
+  readonly property int staleCount: dressed.filter(function(r) { return r.sourceUpdated === true }).length
 
   // ---- what is running
   property bool reading: false          // the JSON is being read
@@ -129,6 +108,7 @@ Item {
 
   Runner { id: statusRun; onFinished: function(code, out) { root.statusRead(code, out) } }
   Runner { id: dressRun; onFinished: function(code, out) { root.dressRead(code, out) } }
+  Runner { id: availableRun; onFinished: function(code, out) { root.availableRead(code, out) } }
   Runner { id: accentRun; onFinished: function(code, out) { root.accentRead(code, out) } }
   Runner { id: actionRun; onFinished: function(code, out, err) { root.actionEnded(code, out, err) } }
 
@@ -167,9 +147,14 @@ Item {
     readError = ""
     status = data
     loaded = true
-    readsLeft = 1 + (canDress ? 1 : 0) + (canAccent ? 1 : 0)
-    if (canDress) dressRun.start(["omalook", "dress", "--list", "--json"])
-    else dressed = []
+    readsLeft = 1 + (canDress ? 2 : 0) + (canAccent ? 1 : 0)
+    if (canDress) {
+      dressRun.start(["omalook", "dress", "--list", "--json"])
+      availableRun.start(["omalook", "dress", "--available", "--json"])
+    } else {
+      dressed = []
+      available = []
+    }
     if (canAccent) accentRun.start(["omalook", "accent", "--status", "--json"])
     else accent = null
     readDone()
@@ -182,6 +167,17 @@ Item {
     } else {
       dressed = []
       readError = "error.dress"
+    }
+    readDone()
+  }
+
+  function availableRead(code, out) {
+    var data = Validate.parseJson(out)
+    if (code === 0 && Array.isArray(data)) {
+      available = data.filter(function(r) { return r && typeof r.name === "string" && Validate.themeName(r.name) !== "" })
+    } else {
+      available = []
+      readError = "error.available"
     }
     readDone()
   }
@@ -201,6 +197,7 @@ Item {
       root.generation++
       statusRun.running = false
       dressRun.running = false
+      availableRun.running = false
       accentRun.running = false
       if (!root.loaded) root.readError = "error.status"
       root.readsLeft = 0
@@ -248,6 +245,18 @@ Item {
   function dressTheme(name) {
     if (Validate.themeName(name) === "") return false
     return act("dress", name, ["omalook", "dress", name])
+  }
+
+  // Dress every theme the user installed that is not dressed yet (the panel shows the button when there are two or more).
+  function dressAll() {
+    if (!canDressAll) return false
+    return act("dressAll", "", ["omalook", "dress", "--all"])
+  }
+
+  // Dress again every dressed theme whose source theme changed.
+  function refreshStale() {
+    if (staleCount === 0) return false
+    return act("refreshStale", "", ["omalook", "dress", "--refresh-stale"])
   }
 
   // Dress it again from the theme it was made from.

@@ -145,7 +145,7 @@ current look (not `stock`, which has none; the look must be installed), by the s
 `omalook panel install` puts a settings panel on the Omarchy bar, for the days you would rather not type: a shell plugin
 (`plugin/`, id `io.github.bmaltais.omalook-panel`) that is one scrollable card, with the Omarchy theme and motion, keyboard
 friendly (Tab and Shift+Tab, Enter or Space, Escape). It has no logic of its own: it reads `omalook status --json`,
-`omalook dress --list --json` and `omalook accent --status --json`, and everything it does is one omalook command run as an
+`omalook dress --list --json`, `omalook dress --available --json` and `omalook accent --status --json`, and everything it does is one omalook command run as an
 argument list, never through a shell (a theme name or a URL that was typed cannot become a command). After each command it
 reads the JSON again. One command runs at a time; the buttons are off meanwhile.
 
@@ -153,11 +153,18 @@ reads the JSON again. One command runs at a time; the buttons are off meanwhile.
    bar and shortcuts); a look that is not installed says where it would be downloaded from and at which commit, and only then
    runs `omalook set LOOK --yes`. The progress and the end of the command's output are at the foot of the card (*Show output*).
 2. **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
-3. **Themes** (only for a look that dresses themes, the Windows look): the dressed themes with what they are made from and
-   what is wrong with them (the source changed, is gone, has broken wallpaper links, or the look's files are out of date), and
-   *Use* (`omarchy theme set`), *Re-dress* and *Remove* (asked twice; not for the active theme). *Install a theme from a git
-   URL* runs `omalook dress --install`; *Dress a theme you have* lists the installed themes that are neither dressed nor a look's
-   own, from the folders of `~/.config/omarchy/themes` and Omarchy's own themes.
+3. **Themes** (only for a look that dresses themes, the Windows look). A hint says that themes installed from the Omarchy
+   marketplace (`omarchy theme install`, the Super+Space menu) arrive undressed, and that the `redress` extra dresses them
+   automatically (the raw theme shows for a moment first).
+   - *Not dressed yet*: the themes you installed that are not dressed, each with *Dress* (`omalook dress NAME`); one that
+     cannot be dressed says why, in red, and its button is off. *Dress all* (`omalook dress --all`) appears when two or more
+     can be dressed.
+   - *Dressed*: the dressed themes with what they are made from and what is wrong with them (the source changed, is gone, has
+     broken wallpaper links, or the look's files are out of date), and *Use* (`omarchy theme set`), *Re-dress* and *Remove*
+     (asked twice; not for the active theme). When any source changed, *Update N dressed themes*
+     (`omalook dress --refresh-stale`) is at the top.
+   - *Install a theme from a git URL* runs `omalook dress --install`; *Dress a theme you have* lists Omarchy's own themes that
+     are not dressed yet. Both lists come from `dress --available`: the panel scans no folder itself.
 4. **Accent colour** (same condition, and a look that has an accent command): the mode and the colour, the contrast of each theme,
    a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
 

@@ -1,0 +1,74 @@
+[
+  {
+    "name": "aether",
+    "origin": "user",
+    "mode": "dark",
+    "dressed": false,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "broken-theme",
+    "origin": "user",
+    "mode": null,
+    "dressed": false,
+    "canDress": false,
+    "reason": "broken-theme has no colors.toml, so there is nothing to dress it from."
+  },
+  {
+    "name": "frost",
+    "origin": "omarchy",
+    "mode": "dark",
+    "dressed": true,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "mine",
+    "origin": "user",
+    "mode": "light",
+    "dressed": true,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "nord",
+    "origin": "omarchy",
+    "mode": "light",
+    "dressed": true,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "rose-pine",
+    "origin": "omarchy",
+    "mode": "light",
+    "dressed": false,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "tokyo-night",
+    "origin": "omarchy",
+    "mode": "dark",
+    "dressed": false,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "zen",
+    "origin": "user",
+    "mode": "dark",
+    "dressed": false,
+    "canDress": true,
+    "reason": null
+  },
+  {
+    "name": "-evil",
+    "origin": "user",
+    "mode": "dark",
+    "dressed": false,
+    "canDress": true,
+    "reason": null
+  }
+]

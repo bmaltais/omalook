@@ -111,6 +111,14 @@ FocusScope {
     }
   }
 
+  component SubTitle: Text {
+    textFormat: Text.PlainText
+    color: root.foreground
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.bodySmall
+    font.bold: true
+  }
+
   component ActionButton: Button {
     bordered: true
     focusable: true
@@ -256,7 +264,43 @@ FocusScope {
       Note { visible: root.model.loaded && root.model.status.look === "stock"; text: strings.t("themes.pickLook") }
 
       SectionTitle { visible: root.model.canDress; text: strings.t("themes.header") }
-      Note { visible: root.model.canDress && root.model.dressed.length === 0; text: strings.t("themes.empty") }
+      Note { visible: root.model.canDress; text: strings.t("themes.marketplaceHint") }
+
+      // themes that arrived raw: installed from the marketplace, set but not dressed
+      Column {
+        visible: root.model.canDress && root.model.undressed.length > 0
+        width: parent.width
+        spacing: Style.space(6)
+        SubTitle { text: strings.t("themes.undressedTitle") }
+        Repeater {
+          model: root.model.canDress ? root.model.undressed : []
+          delegate: UndressedRow {
+            required property var modelData
+            width: column.width
+            record: modelData
+          }
+        }
+        ActionButton {
+          visible: root.model.canDressAll
+          text: strings.t("themes.dressAll")
+          enabled: !root.busy
+          onClicked: root.model.dressAll()
+        }
+      }
+
+      Column {
+        visible: root.model.canDress
+        width: parent.width
+        spacing: Style.space(6)
+        SubTitle { text: strings.t("themes.dressedTitle") }
+        ActionButton {
+          visible: root.model.staleCount > 0
+          text: strings.tn("themes.updateAll", root.model.staleCount).arg(Commons.I18n.formatNumber(root.model.staleCount))
+          enabled: !root.busy
+          onClicked: root.model.refreshStale()
+        }
+        Note { visible: root.model.dressed.length === 0; text: strings.t("themes.empty") }
+      }
       Repeater {
         model: root.model.canDress ? root.model.dressed : []
         delegate: ThemeRow {
@@ -271,14 +315,7 @@ FocusScope {
         visible: root.model.canDress
         width: parent.width
         spacing: Style.space(6)
-        Text {
-          textFormat: Text.PlainText
-          text: strings.t("themes.installTitle")
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
-        }
+        SubTitle { text: strings.t("themes.installTitle") }
         Row {
           width: parent.width
           spacing: Style.space(6)
@@ -312,14 +349,7 @@ FocusScope {
         visible: root.model.canDress
         width: parent.width
         spacing: Style.space(6)
-        Text {
-          textFormat: Text.PlainText
-          text: strings.t("themes.dressTitle")
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
-        }
+        SubTitle { text: strings.t("themes.dressTitle") }
         Note { visible: root.model.installable.length === 0; text: strings.t("themes.dressNone") }
         Row {
           visible: root.model.installable.length > 0
@@ -623,6 +653,48 @@ FocusScope {
           ActionButton { text: strings.t("look.cancel"); onClicked: root.confirmLook = "" }
         }
       }
+    }
+  }
+
+  // One theme that is installed and not dressed: its name and mode, the button, or why it cannot be dressed.
+  component UndressedRow: Column {
+    id: undressedRow
+    property var record: ({})
+    readonly property bool blocked: record.canDress === false
+    spacing: Style.space(2)
+
+    Item {
+      width: parent.width
+      height: Math.max(label.implicitHeight, dressNow.implicitHeight)
+      Text {
+        id: label
+        anchors.left: parent.left
+        anchors.right: dressNow.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: undressedRow.record.name + (undressedRow.record.mode ? " · " + undressedRow.record.mode : "")
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        font.bold: true
+      }
+      ActionButton {
+        id: dressNow
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: strings.t("themes.dress")
+        enabled: !root.busy && !undressedRow.blocked
+        onClicked: root.model.dressTheme(undressedRow.record.name)
+      }
+    }
+    Note {
+      visible: undressedRow.blocked
+      text: undressedRow.record.reason ? String(undressedRow.record.reason) : strings.t("themes.cannotDress")
+      color: root.warn
+      maximumLineCount: 3
+      elide: Text.ElideRight
     }
   }
 

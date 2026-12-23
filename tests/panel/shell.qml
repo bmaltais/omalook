@@ -94,6 +94,7 @@ ShellRoot {
 
   Component.onCompleted: {
     if (scenario === "windows") windows()
+    else if (scenario === "one") one()
     else if (scenario === "macos") macos()
     else if (scenario === "fail") fail()
     else if (scenario === "nobin") nobin()
@@ -108,9 +109,14 @@ ShellRoot {
       check(m.dressed.length === 3 && m.dressed[0].name === "windows-frost", "three dressed themes were read")
       check(m.accent !== null && m.accent.mode === "wallpaper" && m.accent.base === "#eeaf6e" && m.accent.themes.length === 3, "the accent was read")
       check(m.readError === "", "no read error")
-      var inst = m.installable
-      check(inst.indexOf("frost") >= 0 && inst.indexOf("nord") >= 0, "installed plain themes can be dressed: " + inst.slice(0, 6))
-      check(inst.indexOf("glassy") < 0 && inst.indexOf("omadows") < 0 && inst.indexOf("windows-frost") < 0, "look themes and dressed themes are not offered")
+      var names = function(list) { return list.map(function(r) { return r.name }).join(",") }
+      check(names(m.available) === "aether,broken-theme,frost,mine,nord,rose-pine,tokyo-night,zen", "the installed themes were read, and a name that starts with a dash was dropped: " + names(m.available))
+      check(names(m.undressed) === "aether,broken-theme,zen", "the themes you installed that are not dressed: " + names(m.undressed))
+      check(m.undressedReady === 2 && m.canDressAll, "two of them can be dressed, so Dress all is offered")
+      check(m.installable.join(",") === "rose-pine,tokyo-night", "Omarchy's own themes that are not dressed are in the list: " + m.installable.join(","))
+      check(m.staleCount === 1, "one dressed theme has an updated source")
+      var redress = m.lookInfo.extras.filter(function(x) { return x.name === "redress" })[0]
+      check(redress && redress.state === "off" && redress.description.indexOf("windows-THEME") >= 0, "the redress extra comes with its description")
     })
     grab("windows.png")
     step("a confirmation", function() { panel.confirmLook = "macos"; panel.outputShown = true }, null, null)
@@ -149,6 +155,26 @@ ShellRoot {
     action("re-dress", function() { return panel.model.redress(panel.model.dressed[0]) }, ["omalook", "dress", "frost"])
     action("remove", function() { return panel.model.removeTheme("windows-nord") }, ["omalook", "dress", "--remove", "windows-nord"])
     action("install", function() { return panel.model.installTheme("  https://github.com/erikrjohansson/omarchy-sleighride-theme  ") }, ["omalook", "dress", "--install", "https://github.com/erikrjohansson/omarchy-sleighride-theme"])
+    refused("a theme named like an option", function() { return panel.model.dressTheme("--all") })
+    action("dress one undressed theme", function() { return panel.model.dressTheme("zen") }, ["omalook", "dress", "zen"])
+    step("it was read again", null, null, function() {
+      var m = panel.model
+      check(m.undressed.map(function(r) { return r.name }).join(",") === "aether,broken-theme", "zen is dressed now: " + m.undressed.length + " left")
+      check(m.undressedReady === 1 && !m.canDressAll, "one theme is left to dress, so Dress all is hidden")
+    })
+    refused("Dress all with one theme left", function() { return panel.model.dressAll() })
+    action("update the dressed themes", function() { return panel.model.refreshStale() }, ["omalook", "dress", "--refresh-stale"])
+    step("the update was read again", null, null, function() { check(panel.model.staleCount === 0 && panel.model.dressed[0].sourceUpdated === false, "no dressed theme has an updated source") })
+    refused("update with nothing to update", function() { return panel.model.refreshStale() })
+    step("two themes to dress again", function() { root.undress("zen") }, function() { return root.idle() }, function() {
+      check(panel.model.canDressAll, "Dress all is offered again")
+    })
+    grab("windows-undressed.png")
+    action("dress all", function() { return panel.model.dressAll() }, ["omalook", "dress", "--all"])
+    step("dress all was read again", null, null, function() {
+      var m = panel.model
+      check(m.undressed.map(function(r) { return r.name }).join(",") === "broken-theme" && m.undressedReady === 0 && !m.canDressAll, "only the theme that cannot be dressed is left: " + m.undressed.length)
+    })
     action("accent", function() { return panel.model.applyAccent("E81123") }, ["omalook", "accent", "#e81123"])
     action("accent without #", function() { return panel.model.applyAccent("#00AAff") }, ["omalook", "accent", "#00aaff"])
     action("accent from the wallpaper", function() { return panel.model.accentFromWallpaper() }, ["omalook", "accent", "--from-wallpaper"])
@@ -159,12 +185,41 @@ ShellRoot {
     }, function() { return root.idle() && !panel.model.acting })
   }
 
+  // Put a theme back to "not dressed" the way the fixture has it, to run Dress all on two (the stub keeps no history).
+  function undress(name) {
+    undressFile.path = root.stateDir + "/available.json"
+    undressFile.reload()
+    undressFile.waitForJob()
+    var list = JSON.parse(undressFile.text())
+    list.forEach(function(r) { if (r.name === name) r.dressed = false })
+    undressFile.setText(JSON.stringify(list))
+    undressFile.waitForJob()
+    panel.model.refresh()
+  }
+  FileView { id: undressFile; blockLoading: true; printErrors: false; atomicWrites: false }
+
+  // One theme that can be dressed, one that cannot: Dress all is not offered, and the button of a theme runs its own command.
+  function one() {
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      var m = panel.model
+      check(m.undressed.map(function(r) { return r.name }).join(",") === "aether,broken-theme", "aether and broken-theme are not dressed")
+      check(m.undressedReady === 1 && !m.canDressAll, "one can be dressed, Dress all is hidden")
+      check(m.undressed[1].canDress === false && m.undressed[1].reason.indexOf("colors.toml") >= 0, "the other one says why it cannot")
+    })
+    grab("undressed-one.png")
+    refused("Dress all with one theme", function() { return panel.model.dressAll() })
+    action("dress the one", function() { return panel.model.dressTheme("aether") }, ["omalook", "dress", "aether"])
+    step("it was read again", null, null, function() {
+      check(panel.model.undressed.map(function(r) { return r.name }).join(",") === "broken-theme" && panel.model.undressedReady === 0, "aether is dressed now")
+    })
+  }
+
   function macos() {
     step("open", function() { panel.shown = true }, root.ready, function() {
       var m = panel.model
       check(m.status.look === "macos" && m.lookInstalled, "the current look is macos")
       check(!m.canDress && !m.canAccent, "macos can neither dress nor set an accent")
-      check(m.dressed.length === 0 && m.accent === null, "nothing of them was read")
+      check(m.dressed.length === 0 && m.available.length === 0 && m.accent === null, "nothing of them was read")
     })
     grab("macos.png")
   }
