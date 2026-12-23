@@ -59,6 +59,8 @@ manifest_problems='
   def okname: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$");
   def okcmd: type == "array" and length > 0 and all(.[]; type == "string")
     and (.[0] | test("^\\./[A-Za-z0-9._/-]+$") and (contains("..") | not));
+  def okpreview: test("^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$") and (split("/") | all(. != "." and . != ".."))
+    and test("\\.(png|jpg|webp)$"; "i");
   [
     (if .schemaVersion != 1 then "schemaVersion must be 1" else empty end),
     (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not) then "name must be lowercase letters, digits and dashes"
@@ -83,7 +85,17 @@ manifest_problems='
      elif (.dress | has("accentCommand")) and ((.dress.accentCommand | okcmd) | not) then "dress.accentCommand must be a command like [\"./accent\"]"
      elif ((.dress | keys) - ["command", "accentCommand"] | length) > 0 then "dress takes only command and accentCommand"
      else empty end),
+    (if has("layout") and (.layout | type) != "string" then "layout must be text (taskbar-bottom, menubar-dock or tiled)" else empty end),
+    (if has("preview") and ((.preview | type) != "string" or (.preview | okpreview | not))
+     then "preview must be a path inside the look folder to a png, jpg or webp (no leading /, no .. and no . part)" else empty end),
     (if (.source.git // "x" | type) != "string" then "source.git must be text" else empty end)
+  ] | .[]'
+
+# What is worth saying about a manifest that is valid: one line each. `validate` and `add` say it, not every command.
+manifest_warnings='
+  [
+    (if (.layout | type) == "string" and ((.layout | IN("taskbar-bottom", "menubar-dock", "tiled")) | not)
+     then "layout \"\(.layout)\" is not one omalook knows (taskbar-bottom, menubar-dock, tiled): the panel draws a plain card for it" else empty end)
   ] | .[]'
 
 validate_json() { # validate_json FILE WHAT: exit 1 with every problem
@@ -94,6 +106,12 @@ validate_json() { # validate_json FILE WHAT: exit 1 with every problem
   warn "$2 is not a valid look:"
   printf '  - %s\n' "${problems//$'\n'/$'\n'  - }" >&2
   exit 1
+}
+
+# manifest_warn FILE: says, on stderr, what is worth saying about a manifest that is valid
+manifest_warn() {
+  local line
+  while IFS= read -r line; do warn "warning: $line"; done < <(jq -r "$manifest_warnings" "$1")
 }
 
 # ---------------------------------------------------------------- the registry
@@ -549,6 +567,23 @@ own_themes() {
   echo "$out"
 }
 
+# look_preview: the absolute path of the loaded look's own preview picture, or nothing. Only for an installed look whose folder is
+# there, only a regular file, and no part of the path (inside the look's folder) may be a link: the picture cannot lead out of it.
+look_preview() {
+  local rel part path
+  rel=$(m '.preview // empty | strings')
+  [[ -n $rel && $(install_state) == installed && -d $L_path && $L_path == /* ]] || return 0
+  [[ $rel != /* && ${rel,,} =~ \.(png|jpg|webp)$ ]] || return 0
+  path=$L_path
+  while IFS= read -r part; do
+    [[ -n $part && $part != . && $part != .. ]] || return 0
+    path=$path/$part
+    [[ ! -L $path ]] || return 0
+  done < <(tr '/' '\n' <<<"$rel")
+  [[ -f $path ]] && echo "$path"
+  return 0
+}
+
 cmd_status() {
   local name current prev state line
   if (($#)); then
@@ -573,7 +608,7 @@ cmd_status() {
 
 # status --json: the same facts as the text, from the same functions, as one JSON object on stdout.
 status_json() {
-  local name current active info looks=() statuses='' own
+  local name current active info looks=() statuses='' own prev
   current=$(state_get .current)
   active=$(active_theme)
   info='{"dressed": false, "look": null, "source": null, "sourceInstalled": null}'
@@ -587,13 +622,15 @@ status_json() {
     if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
     own=null
     [[ $(install_state) != installed ]] || own=$(own_themes)
+    prev=$(look_preview)
     looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
-      --argjson available "$(m '.extras.available // []')" --argjson man "$M" --argjson own "$own" \
+      --argjson available "$(m '.extras.available // []')" --argjson man "$M" --argjson own "$own" --arg prev "$prev" \
       --argjson managed "$(managed_names "$name" | jq -R . | jq -sc .)" '
       ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
       | {name: $name, title: $title, label: ($man.label // $title // $name), tagline: ($man.tagline // ""), installState: $state,
          dress: (($man.dress.command | type) == "array"), accent: (($man.dress.accentCommand | type) == "array"),
-         themes: ($man.themes // {}), ownThemes: $own, source: ($man.source // {}), extras: [$available[] | . as $e
+         themes: ($man.themes // {}), ownThemes: $own,
+         layout: (if ($man.layout | type) == "string" then $man.layout else null end), preview: (if $prev == "" then null else $prev end), source: ($man.source // {}), extras: [$available[] | . as $e
           | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
           | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"), managed: ($managed | index($e.name) != null),
              description: ($e.description // ""), default: ($e.default // false),
@@ -968,6 +1005,7 @@ cmd_validate() {
   [[ -d $target ]] && target=$target/omalook.json
   [[ -f $target ]] || die "$target does not exist."
   validate_json "$target" "$target"
+  manifest_warn "$target"
   say "$target is a valid look: $(jq -r '.name' "$target")"
 }
 
@@ -987,6 +1025,7 @@ cmd_add() {
     [[ -z $commit ]] || die "--commit is for a git source."
     abs=$(cd "$arg" && pwd)
     validate_json "$abs/omalook.json" "$abs/omalook.json"
+    manifest_warn "$abs/omalook.json"
     name=$(jq -r .name "$abs/omalook.json")
     jq -n --arg n "$name" --arg p "$abs" '{name: $n, source: {path: $p}}' >"$registry/$name.json"
     say "added $name from $abs (read from that folder every time; for a look under development)."
@@ -1002,6 +1041,7 @@ cmd_add() {
   commit=$(git -C "$tmp/repo" rev-parse HEAD)
   [[ -f $tmp/repo/omalook.json ]] || { rm -rf "${tmp:?}"; die "$arg has no omalook.json at ${commit:0:12}."; }
   (validate_json "$tmp/repo/omalook.json" "omalook.json of $arg") || { rm -rf "${tmp:?}"; exit 1; }
+  manifest_warn "$tmp/repo/omalook.json"
   name=$(jq -r .name "$tmp/repo/omalook.json")
   jq --arg g "$arg" --arg c "$commit" '.source = {git: $g, commit: $c}' "$tmp/repo/omalook.json" >"$registry/$name.json"
   mkdir -p "$clones"

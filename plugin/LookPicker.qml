@@ -2,16 +2,21 @@ import QtQuick
 import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
+import "Validate.js" as Validate
 
 // The Look section: a picture card for each look, then Omarchy's own (the one marked while no look is in use), and the inline
 // question that follows a press. It owns nothing but where the keyboard cursor is; what is asked is `confirmLook`, set by the
 // panel, and what is decided goes back to it by `confirmed` and `cancelled`.
-// The cards are one Tab stop: arrows (or h and l) move the cursor, Enter or Space press the card under it.
+// Any number of looks: the cards are all one size, three to a row, and more wrap into rows of three (the panel's page scrolls).
+// The cards are one Tab stop: arrows (or h and l) move the cursor in reading order, Up and Down by rows, Home and End go to the
+// ends, Enter or Space press the card under it.
+// It knows no look by name: what a card draws comes from the look's `layout` (and `preview`) in the status. The one name it
+// knows is Omarchy's own style, the reserved word (Validate.STOCK), which is not a look of any manifest.
 FocusScope {
   id: root
 
-  property var looks: []                // status.looks: name, label, tagline, ownThemes, installState, source
-  property string current: ""           // the look in use ("stock" for none)
+  property var looks: []                // status.looks: name, label, tagline, layout, preview, ownThemes, installState, source
+  property string current: ""           // the look in use (the reserved word for none)
   property bool busy: false
   property string workingLook: ""       // the look whose switch runs now
   property string confirmLook: ""
@@ -24,22 +29,24 @@ FocusScope {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  // What the drawing of each look is built like. A look that is not one of these draws like a Windows one.
-  function layoutFor(name) { return name === "macos" ? "macos" : (name === "stock" ? "omarchy" : "windows") }
-
   function entryFor(info) {
     var label = info.label ? info.label : (info.title ? info.title : info.name)
     var ownDark = info.ownThemes && info.ownThemes.dark ? info.ownThemes.dark.palette : null
+    var picture = Validate.previewPath(info.preview)
     return {
-      name: info.name, label: label, tagline: info.tagline ? info.tagline : "",
-      layout: layoutFor(info.name), scheme: ownDark, installState: info.installState,
+      name: info.name, label: label, tagline: info.tagline ? info.tagline : "", isStock: false,
+      layout: typeof info.layout === "string" ? info.layout : "", preview: picture === "" ? "" : Util.fileUrl(picture),
+      scheme: ownDark,
+      // a look that does not say it is installed is taken as not installed: the panel asks to download it first, as the model does
+      installState: info.installState ? info.installState : "missing",
       sourceGit: info.source && info.source.git ? info.source.git : (info.source && info.source.path ? info.source.path : ""),
       sourceCommit: info.source && info.source.commit ? info.source.commit : ""
     }
   }
+  // Omarchy's own style, the reserved word: drawn tiled, always installed, never previewed
   readonly property var stockEntry: ({
-    name: "stock", label: strings.t("look.stock"), tagline: strings.t("look.stockTagline"),
-    layout: "omarchy", scheme: null, installState: "installed", sourceGit: "", sourceCommit: ""
+    name: Validate.STOCK, label: strings.t("look.stock"), tagline: strings.t("look.stockTagline"), isStock: true,
+    layout: "tiled", preview: "", scheme: null, installState: "installed", sourceGit: "", sourceCommit: ""
   })
   // every look the status lists, in its order, then Omarchy's own
   readonly property var entries: {
@@ -48,7 +55,10 @@ FocusScope {
     list.push(stockEntry)
     return list
   }
+  // Three to a row; the cards keep that width with fewer (two cards are not stretched over the row).
   readonly property int columns: 3
+  readonly property real cardWidth: Math.floor((width - (columns - 1) * Style.spacing.lg) / columns)
+  readonly property alias grid: cards
   readonly property var asked: {
     for (var i = 0; i < entries.length; i++) if (entries[i].name === confirmLook) return entries[i]
     return null
@@ -72,12 +82,14 @@ FocusScope {
   function press(key) {
     var count = entries.length
     if (count === 0) return false
+    var last = count - 1
     if (key === Qt.Key_Left) cursor = Math.max(0, cursor - 1)
-    else if (key === Qt.Key_Right) cursor = Math.min(count - 1, cursor + 1)
+    else if (key === Qt.Key_Right) cursor = Math.min(last, cursor + 1)
     else if (key === Qt.Key_Up) cursor = cursor - columns >= 0 ? cursor - columns : cursor
-    else if (key === Qt.Key_Down) cursor = cursor + columns < count ? cursor + columns : cursor
+    // down a row; from a column the last row does not reach, to the last card
+    else if (key === Qt.Key_Down) cursor = cursor + columns <= last ? cursor + columns : (Math.floor(cursor / columns) < Math.floor(last / columns) ? last : cursor)
     else if (key === Qt.Key_Home) cursor = 0
-    else if (key === Qt.Key_End) cursor = count - 1
+    else if (key === Qt.Key_End) cursor = last
     else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activate(cursor)
     else return false
     pointer = false
@@ -113,11 +125,9 @@ FocusScope {
 
     GridLayout {
       id: cards
-      width: parent.width
       columns: root.columns
       columnSpacing: Style.spacing.lg
       rowSpacing: Style.spacing.lg
-      uniformCellWidths: true
 
       Repeater {
         id: repeater
@@ -125,12 +135,14 @@ FocusScope {
         delegate: LookCard {
           required property var modelData
           required property int index
-          Layout.fillWidth: true
+          Layout.preferredWidth: root.cardWidth
           Layout.fillHeight: true
+          Layout.alignment: Qt.AlignLeft | Qt.AlignTop
           label: modelData.label
           tagline: modelData.installState === "foreign" ? strings.t("look.foreign") : modelData.tagline
           blocked: modelData.installState === "foreign"
           layout: modelData.layout
+          preview: modelData.preview
           scheme: modelData.scheme
           selected: modelData.name === root.current
           needsDownload: modelData.installState === "missing"
@@ -157,8 +169,8 @@ FocusScope {
       // the last content stays while it closes
       property var shown: null
       Connections { target: root; function onAskedChanged() { if (root.asked) question.shown = root.asked } }
-      title: shown ? (shown.name === "stock" ? strings.t("look.confirmStockTitle") : strings.t("look.confirmTitle").arg(shown.label)) : ""
-      body: shown ? (shown.name === "stock" ? strings.t("look.confirmStock") : strings.t("look.confirmBody")) : ""
+      title: shown ? (shown.isStock ? strings.t("look.confirmStockTitle") : strings.t("look.confirmTitle").arg(shown.label)) : ""
+      body: shown ? (shown.isStock ? strings.t("look.confirmStock") : strings.t("look.confirmBody")) : ""
       note: shown && shown.installState === "missing" ? strings.t("look.confirmInstall").arg(shown.sourceGit).arg(shown.sourceCommit.slice(0, 12)) : ""
       confirmText: strings.t("look.confirm")
       cancelText: strings.t("look.cancel")

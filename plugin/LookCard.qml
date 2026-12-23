@@ -10,7 +10,8 @@ Item {
 
   property string label: ""
   property string tagline: ""
-  property string layout: "windows"
+  property string layout: ""             // the manifest's layout word: what MiniDesktop draws (none or unknown: a neutral card)
+  property url preview: ""               // a checked file URL of a real screenshot of the look, or ""
   property var scheme: null
   property bool selected: false
   property bool hasCursor: false
@@ -22,6 +23,11 @@ Item {
   property string fontFamily: Style.font.family
 
   readonly property alias picture: art
+  readonly property alias nameItem: nameText
+  readonly property alias taglineItem: taglineText
+  readonly property alias tip: tooltip
+  // Whether the caption was cut short: the full text is then in the tooltip.
+  readonly property bool truncated: nameText.truncated || taglineText.truncated
 
   signal activated()
   signal hovered(bool isHovered)
@@ -52,6 +58,7 @@ Item {
         id: art
         anchors.fill: parent
         layout: root.layout
+        preview: root.preview
         scheme: root.scheme
       }
 
@@ -105,6 +112,7 @@ Item {
       spacing: Style.spacing.xxs
 
       Text {
+        id: nameText
         width: parent.width
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -115,11 +123,12 @@ Item {
         font.bold: true
       }
       Text {
+        id: taglineText
         width: parent.width
         visible: text !== ""
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        maximumLineCount: 3
+        maximumLineCount: 2
         elide: Text.ElideRight
         text: root.tagline
         color: root.blocked ? Commons.Color.urgent : Qt.darker(root.foreground, 1.45)
@@ -148,6 +157,13 @@ Item {
       border.color: Commons.Color.accent
       opacity: root.selected ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+    }
+
+    PanelToolTip {
+      id: tooltip
+      visible: root.hasCursor && root.truncated
+      text: (nameText.truncated ? root.label : "") + (nameText.truncated && taglineText.truncated ? "\n" : "") + (taglineText.truncated ? root.tagline : "")
+      fontFamily: root.fontFamily
     }
 
     MouseArea {

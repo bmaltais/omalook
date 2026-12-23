@@ -116,14 +116,16 @@ cat "$scratch/wrap/"race-?.out | grep -q FAIL && { cat "$scratch/wrap/"race-?.ou
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
   local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
-  local avail_file=available.json
+  local avail_file=available.json fixpath=$here/fixtures/$fixture viewport=
+  [[ $fixture != /* ]] || fixpath=$fixture
+  [[ $name != scroll9 ]] || viewport=460
   if [[ $name == one ]]; then avail_file=available-one.json; fi
   local run=$scratch/run-$name
   mkdir -p "$state" "$home/.local/state/omarchy" "$run"
   case $name in finished | interrupted | old) seed_job "$run" "$name" ;; esac
   mkdir -p "$home/.local/state/omarchy/current/theme"
   cp "$here/fixtures/theme/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
-  cp "$here/fixtures/$fixture" "$state/status.json"
+  cp "$fixpath" "$state/status.json"
   cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
   cp "$here/fixtures/$avail_file" "$state/available.json"
   [[ -z $code ]] || echo "$code" >"$state/exit"
@@ -136,7 +138,7 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   # No display of any kind: the card is drawn offscreen with the software renderer.
   (cd "$scratch" && env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE \
     HOME="$home" XDG_RUNTIME_DIR="$run" OMALOOK_JOB_TIMEOUT="$job_timeout" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
-    PANEL_STATE="$state" PANEL_SCENARIO="$name" PANEL_OUT="$out" \
+    PANEL_STATE="$state" PANEL_SCENARIO="$name" PANEL_OUT="$out" PANEL_VIEWPORT="$viewport" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
     timeout 90 quickshell -p "$cfg" --no-color >"$log" 2>&1 </dev/null)
   local rc=$?
@@ -156,6 +158,25 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   PANEL_LAST_STATE=$state
 }
 
+# the looks beyond Windows and macOS: invented ones (fixtures/scale.looks.json), 1, 4 and 9 of them, one with a screenshot made here
+fix=$scratch/fixtures
+mkdir -p "$fix"
+python3 -I - "$fix/preview.png" <<'PY'
+import struct, sys, zlib
+w, h = 320, 200
+rows = b"".join(b"\x00" + b"".join(bytes((40 + x * 200 // w, 120, 220 - y * 160 // h)) for x in range(w)) for y in range(h))
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PY
+for spec in "scale1:harbor" "scale4:harbor orchard glass ghost" "scale9:harbor orchard paper glass plain ghost snap nopic bare" "scroll9:harbor orchard paper glass plain ghost snap nopic bare"; do
+  read -ra words <<<"${spec#*:}"
+  jq --arg p "$fix/preview.png" --arg m "$fix/missing.png" --argjson names "$(printf '%s\n' "${words[@]}" | jq -R . | jq -sc .)" --slurpfile all "$here/fixtures/scale.looks.json" '
+    .look = "harbor" | .activeTheme = "harbor" | .activeThemeInfo = {dressed: false, look: null, source: null, sourceInstalled: null}
+    | .looks = [$names[] as $n | $all[0][] | select(.name == $n) | (.. | strings) |= (sub("__PREVIEW__"; $p) | sub("__MISSING__"; $m))]' \
+    "$here/fixtures/windows.status.json" >"$fix/${spec%%:*}.status.json"
+done
+
 run_scenario windows windows.status.json
 state=$PANEL_LAST_STATE
 [[ ! -e $scratch/pwned && ! -e $scratch/home-windows/pwned && ! -e pwned ]] || fail "panel: a theme name was run by a shell"
@@ -174,6 +195,7 @@ run_scenario timeout windows.status.json
 run_scenario finished windows.status.json
 run_scenario interrupted windows.status.json
 run_scenario old windows.status.json
+for name in scale1 scale4 scale9 scroll9; do run_scenario "$name" "$fix/$name.status.json"; done
 
 # every string the panel uses is in en.json, and every string in en.json is used
 used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)

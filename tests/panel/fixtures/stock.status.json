@@ -38,7 +38,9 @@
       ],
       "label": "macOS",
       "tagline": "Menu bar on top, dock, rounded glass",
-      "ownThemes": null
+      "ownThemes": null,
+      "layout": "menubar-dock",
+      "preview": null
     },
     {
       "name": "windows",
@@ -108,7 +110,9 @@
       ],
       "label": "Windows 11",
       "tagline": "Taskbar at the bottom, Start menu, snapping",
-      "ownThemes": null
+      "ownThemes": null,
+      "layout": "taskbar-bottom",
+      "preview": null
     }
   ]
 }

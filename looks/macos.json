@@ -4,6 +4,7 @@
   "title": "macOS look (omatosh, Glassy)",
   "label": "macOS",
   "tagline": "Menu bar on top, dock, rounded glass",
+  "layout": "menubar-dock",
   "marker": ".omatosh",
   "themes": {
     "dark": "glassy",
@@ -11,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "727555489a69d7c72f41be3a32bc8bd092a95301"
+    "commit": "3b5242338bc3387919fec61c8bfb84a4a014dd8b"
   },
   "install": [
     "./install.sh",

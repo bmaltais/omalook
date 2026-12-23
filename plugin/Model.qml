@@ -318,9 +318,9 @@ Item {
   // Switch the whole desktop. A look that is not installed is installed first; the panel has asked for that (the CLI would
   // ask on a terminal, and there is none here).
   function setLook(name) {
-    if (name !== "stock" && Validate.word(name) === "") return false
+    if (!Validate.isStock(name) && Validate.word(name) === "") return false
     var argv = ["omalook", "set", name]
-    if (name !== "stock" && lookState(name) !== "installed") argv.push("--yes")
+    if (!Validate.isStock(name) && lookState(name) !== "installed") argv.push("--yes")
     return act("look", name, argv)
   }
 

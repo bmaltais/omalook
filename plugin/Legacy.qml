@@ -120,9 +120,9 @@ Item {
       }
 
       // ---- 3 and 4 need a look that dresses themes
-      SectionTitle { visible: root.model.loaded && root.model.status.look !== "stock" && !root.model.canDress; text: strings.t("themes.header") }
+      SectionTitle { visible: root.model.loaded && !Validate.isStock(root.model.status.look) && !root.model.canDress; text: strings.t("themes.header") }
       Note {
-        visible: root.model.loaded && root.model.status.look !== "stock" && !root.model.canDress
+        visible: root.model.loaded && !Validate.isStock(root.model.status.look) && !root.model.canDress
         text: strings.t("themes.unsupported")
       }
 

@@ -1,21 +1,37 @@
 import QtQuick
+import qs.Ui
 
-// A small drawing of a desktop: a wallpaper, a window or two and a bar, in one of three layouts, painted from four colours of
-// a scheme ({ background, surface, foreground, accent }). With no scheme (a look that is not installed, so it has not told
-// its colours) it paints fallback colours of its own, so the picture is never empty. It is a picture only: no input, no text.
+// A small drawing of a desktop: a wallpaper, a window or two and a bar, painted from four colours of a scheme
+// ({ background, surface, foreground, accent }). What it draws comes from `layout` alone, the manifest's own word:
+//   taskbar-bottom  a full-width taskbar flush with the bottom edge (a Windows-like desktop)
+//   menubar-dock    a menu bar on top and a dock pill at the bottom (a macOS-like desktop)
+//   tiled           a thin bar on top and tiled windows (Omarchy's own)
+// Any other layout, or none, draws a plain neutral card: the wallpaper and one window, no bar and no shape of any look.
+// With a `preview` (a file URL the caller has already checked) that loads, the picture is that image, cropped to fill; until
+// it loads, or when it fails, the drawing shows. With no scheme (a look that is not installed, so it has not told its colours)
+// it paints fallback colours of its own, so the picture is never empty. It is a picture only: no input, no text.
 Item {
   id: root
 
-  property string layout: "windows"   // "windows", "macos" or "omarchy"
+  property string layout: ""         // "taskbar-bottom", "menubar-dock", "tiled", or anything else for the neutral card
   property var scheme: null          // { background, surface, foreground, accent } or null
+  property url preview: ""           // a real screenshot of the look, or ""
 
-  // What it paints when `scheme` is missing, per layout.
+  readonly property var layouts: ["taskbar-bottom", "menubar-dock", "tiled"]
+  // what is drawn: one of the layouts, or "neutral"
+  readonly property string drawn: layouts.indexOf(layout) >= 0 ? layout : "neutral"
+  // the image is what shows
+  readonly property bool imageShown: shot.status === Image.Ready
+  readonly property int imageStatus: shot.status
+
+  // What it paints when `scheme` is missing, per drawing.
   readonly property var fallbacks: ({
-    windows: { background: "#2b3f6e", surface: "#24282f", foreground: "#f3f3f3", accent: "#4cc2ff" },
-    macos: { background: "#8a5a9a", surface: "#c9a0b8", foreground: "#ffffff", accent: "#ffffff" },
-    omarchy: { background: "#1a1b26", surface: "#24283b", foreground: "#c0caf5", accent: "#7aa2f7" }
+    "taskbar-bottom": { background: "#2b3f6e", surface: "#24282f", foreground: "#f3f3f3", accent: "#4cc2ff" },
+    "menubar-dock": { background: "#8a5a9a", surface: "#c9a0b8", foreground: "#ffffff", accent: "#ffffff" },
+    "tiled": { background: "#1a1b26", surface: "#24283b", foreground: "#c0caf5", accent: "#7aa2f7" },
+    "neutral": { background: "#3b4252", surface: "#4c566a", foreground: "#eceff4", accent: "#88c0d0" }
   })
-  readonly property var colours: scheme && scheme.background ? scheme : (fallbacks[layout] || fallbacks.windows)
+  readonly property var colours: scheme && scheme.background ? scheme : fallbacks[drawn]
   readonly property color bg: colours.background
   readonly property color surface: colours.surface
   readonly property color fg: colours.foreground
@@ -36,14 +52,27 @@ Item {
     anchors.fill: parent
     gradient: Gradient {
       orientation: Gradient.Vertical
-      GradientStop { position: 0; color: root.layout === "omarchy" ? root.bg : root.mix(root.bg, root.accent, root.layout === "macos" ? 0.55 : 0.15) }
-      GradientStop { position: 1; color: root.layout === "omarchy" ? root.bg : root.mix(root.bg, root.accent, root.layout === "macos" ? 0.15 : 0.38) }
+      GradientStop { position: 0; color: root.drawn === "tiled" ? root.bg : root.mix(root.bg, root.accent, root.drawn === "menubar-dock" ? 0.55 : (root.drawn === "neutral" ? 0.1 : 0.15)) }
+      GradientStop { position: 1; color: root.drawn === "tiled" ? root.bg : root.mix(root.bg, root.accent, root.drawn === "menubar-dock" ? 0.15 : (root.drawn === "neutral" ? 0.3 : 0.38)) }
     }
   }
 
-  // ---- windows: a window, a full-width taskbar
+  // ---- neutral: one window, nothing else
   Item {
-    visible: root.layout === "windows"
+    visible: root.drawn === "neutral"
+    anchors.fill: parent
+    Rectangle {
+      x: 34 * root.u; y: 18 * root.u; width: 88 * root.u; height: 56 * root.u
+      radius: 4 * root.u
+      color: root.surface
+      border.width: 1
+      border.color: root.alpha(root.fg, 0.22)
+    }
+  }
+
+  // ---- taskbar-bottom: a window, a full-width taskbar
+  Item {
+    visible: root.drawn === "taskbar-bottom"
     anchors.fill: parent
     Rectangle {
       x: 12 * root.u; y: 12 * root.u; width: 74 * root.u; height: 42 * root.u
@@ -87,9 +116,9 @@ Item {
     }
   }
 
-  // ---- macos: a menu bar, a glass window, a dock
+  // ---- menubar-dock: a menu bar, a glass window, a dock
   Item {
-    visible: root.layout === "macos"
+    visible: root.drawn === "menubar-dock"
     anchors.fill: parent
     Rectangle { width: parent.width; height: 8 * root.u; color: root.alpha(root.fg, 0.28) }
     Rectangle {
@@ -117,9 +146,9 @@ Item {
     }
   }
 
-  // ---- omarchy: a thin bar on top, tiled windows
+  // ---- tiled: a thin bar on top, tiled windows
   Item {
-    visible: root.layout === "omarchy"
+    visible: root.drawn === "tiled"
     anchors.fill: parent
     Rectangle { width: parent.width; height: 7 * root.u; color: root.mix(root.bg, "#000000", 0.35) }
     Rectangle {
@@ -140,5 +169,15 @@ Item {
       border.width: 1
       border.color: root.alpha(root.fg, 0.25)
     }
+  }
+
+  // ---- a real screenshot, over the drawing once it has loaded
+  SizedImage {
+    id: shot
+    anchors.fill: parent
+    url: root.preview
+    crop: true
+    asynchronous: true
+    visible: status === Image.Ready
   }
 }

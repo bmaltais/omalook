@@ -15,6 +15,8 @@ ShellRoot {
   readonly property string scenario: Quickshell.env("PANEL_SCENARIO") || "windows"
   readonly property string stateDir: Quickshell.env("PANEL_STATE") || ""
   readonly property string outDir: Quickshell.env("PANEL_OUT") || ""
+  // a height for the card's page, in px, when a scenario needs it short enough to scroll (0: as tall as the page wants)
+  readonly property int viewport: Number(Quickshell.env("PANEL_VIEWPORT")) || 0
   property int failures: 0
   property int closed: 0
 
@@ -34,7 +36,7 @@ ShellRoot {
         x: Style.spacing.panelPadding
         y: Style.spacing.panelPadding
         width: parent.width - Style.spacing.panelPadding * 2
-        height: Math.min(implicitHeight, win.height - Style.spacing.panelPadding * 2)
+        height: root.viewport > 0 ? root.viewport : Math.min(implicitHeight, win.height - Style.spacing.panelPadding * 2)
         foreground: Commons.Color.foreground
         onCloseRequested: root.closed++
       }
@@ -130,6 +132,7 @@ ShellRoot {
     else if (scenario === "finished") finished()
     else if (scenario === "interrupted") interrupted()
     else if (scenario === "old") old()
+    else if (scenario.indexOf("scale") === 0 || scenario === "scroll9") scale()
   }
 
   function windows() {
@@ -154,9 +157,9 @@ ShellRoot {
       check(root.labels() === "macOS,Windows 11,Omarchy", "three cards, named by the JSON (and Omarchy for stock): " + root.labels())
       check(p.cardAt(1).selected && !p.cardAt(0).selected && !p.cardAt(2).selected, "only the look in use is selected")
       check(p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping" && p.cardAt(2).tagline === "Omarchy's own style", "taglines: " + p.cardAt(1).tagline)
-      check(p.cardAt(1).layout === "windows" && p.cardAt(0).layout === "macos" && p.cardAt(2).layout === "omarchy", "each is drawn in its own layout")
+      check(p.cardAt(1).picture.drawn === "taskbar-bottom" && p.cardAt(0).picture.drawn === "menubar-dock" && p.cardAt(2).picture.drawn === "tiled", "each is drawn in the layout its manifest names (Omarchy: tiled)")
       check(p.cardAt(1).scheme !== null && p.cardAt(1).picture.colours.accent.toString() === "#e85260", "an installed look is drawn in its own colours")
-      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.accent.toString() === p.cardAt(0).picture.fallbacks.macos.accent, "a look that is not installed is drawn in fallback colours")
+      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.accent.toString() === p.cardAt(0).picture.fallbacks["menubar-dock"].accent, "a look that is not installed is drawn in fallback colours")
       check(p.cardAt(0).needsDownload && !p.cardAt(1).needsDownload, "only the missing one says it downloads first")
       check(panel.caption === "Windows 11 · Frost", "the caption names the look and the colours: " + panel.caption)
       check(!panel.skeleton && !panel.errored && !panel.stock, "neither skeleton, error nor stock")
@@ -363,7 +366,7 @@ ShellRoot {
       check(root.labels() === "macOS,Windows 11,Omarchy", "the same cards in the same order: " + root.labels())
       check(p.cardAt(0).tagline === "Menu bar on top, dock, rounded glass" && p.cardAt(1).tagline === "Taskbar at the bottom, Start menu, snapping" && p.cardAt(2).tagline === "Omarchy's own style", "with their taglines")
       check(p.cardAt(2).selected && !p.cardAt(0).selected && !p.cardAt(1).selected, "Omarchy is the one marked")
-      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.background.toString() === p.cardAt(0).picture.fallbacks.macos.background, "not installed: drawn in fallback colours")
+      check(p.cardAt(0).scheme === null && p.cardAt(0).picture.colours.background.toString() === p.cardAt(0).picture.fallbacks["menubar-dock"].background, "not installed: drawn in fallback colours")
       check(panel.caption === "Omarchy · Tokyo Night", "the caption: " + panel.caption)
       check(p.visible && !panel.skeleton && !panel.errored, "no welcome page")
       check(panel.model.lookInfo === null && !panel.model.canDress && !panel.model.lookInstalled, "no look extras, nothing to dress")
@@ -417,6 +420,131 @@ ShellRoot {
       check(panel.picker.activeFocus, "the keyboard went back to the look cards")
     }, 12000)
     step("the result goes by itself", function() { panel.doneMs = 300 ; panel.noteResult() }, function() { return !panel.doneVisible }, function() { check(!panel.footerLine.visible, "the footer is empty again") })
+  }
+
+  // ---- any number of looks (fixtures tests/panel/fixtures/scale.looks.json: invented looks with and without a layout, an unknown
+  // one, long names, one not installed, a preview that loads, one that is gone, one with almost nothing). scale1, scale4 and scale9 check
+  // the cards; scroll9 shows the same nine through a short page and checks that the keyboard keeps the card in view.
+  function rect(item, to) { var o = item.mapToItem(to, 0, 0); return { x: o.x, y: o.y, w: item.width, h: item.height } }
+  function overlap(a, b) { return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5 }
+  function scale() {
+    var p = panel.picker
+    var n = { scale1: 1, scale4: 4, scale9: 9, scroll9: 9 }[scenario]
+    var names = { scale1: "harbor", scale4: "harbor,orchard,glass,ghost", scale9: "harbor,orchard,paper,glass,plain,ghost,snap,nopic,bare", scroll9: "harbor,orchard,paper,glass,plain,ghost,snap,nopic,bare" }[scenario]
+    var all = names + ",Omarchy"
+    function idx(name) { return p.entries.map(function(e) { return e.name }).indexOf(name) }
+    function drawn(name) { return p.cardAt(idx(name)).picture.drawn }
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(p.entries.length === n + 1, "a card for each of the " + n + " looks, and Omarchy's: " + p.entries.length)
+      check(p.entries.map(function(e) { return e.name }).join(",") === all.replace("Omarchy", "stock"), "in the status' order, Omarchy last: " + p.entries.map(function(e) { return e.name }).join(","))
+      check(p.cardAt(0).selected && p.cardAt(p.entries.length - 1).label === "Omarchy" && !p.cardAt(p.entries.length - 1).selected, "the look in use is marked, Omarchy is not")
+    })
+    // the geometry: three to a row, all one size, the row gap as the column gap, nothing outside the page, nothing over another
+    step("the cards sit in rows of three", null, null, function() {
+      var count = p.entries.length, gap = Style.spacing.lg, cw = Math.floor((p.width - 2 * gap) / 3)
+      var r = [], bad = ""
+      for (var i = 0; i < count; i++) r.push(root.rect(p.cardAt(i), panel))
+      for (i = 0; i < count; i++) {
+        var col = i % 3, row = Math.floor(i / 3)
+        if (Math.abs(r[i].w - cw) > 1) bad += " width " + i + "=" + r[i].w
+        if (Math.abs(r[i].x - r[0].x - col * (cw + gap)) > 1) bad += " x" + i + "=" + r[i].x
+        if (row > 0 && Math.abs(r[i].y - (r[(row - 1) * 3].y + r[(row - 1) * 3].h + gap)) > 1) bad += " rowgap" + i
+        if (col > 0 && Math.abs(r[i].y - r[i - 1].y) > 0.5) bad += " ragged" + i
+        if (col > 0 && Math.abs(r[i].h - r[i - 1].h) > 0.5) bad += " height" + i
+        if (r[i].x < -0.5 || r[i].x + r[i].w > panel.width + 0.5) bad += " outside" + i
+        for (var j = 0; j < i; j++) if (root.overlap(r[i], r[j])) bad += " overlap" + i + "/" + j
+      }
+      check(bad === "", "three to a row, " + cw + " px wide, " + gap + " px apart, inside the page, none over another:" + bad)
+      check(p.cardAt(count - 1).height > 0 && r[count - 1].y + r[count - 1].h <= p.mapToItem(panel, 0, 0).y + p.height + 0.5, "the picker is as tall as its rows")
+    })
+    if (n === 1) {
+      step("one look and Omarchy", null, null, function() {
+        check(p.entries.length === 2 && p.cardAt(0).width === Math.floor((p.width - 2 * Style.spacing.lg) / 3) && p.cardAt(1).width === p.cardAt(0).width, "two cards of the usual size, not stretched: " + p.cardAt(0).width + " of " + p.width)
+        check(p.cardAt(1).x > p.cardAt(0).x && p.cardAt(1).x + p.cardAt(1).width < p.width - p.cardAt(1).width / 2, "they sit at the left, in the first two places: " + p.cardAt(1).x)
+      })
+    }
+    if (n >= 4) {
+      step("layouts and neutral cards", null, null, function() {
+        check(drawn("harbor") === "taskbar-bottom" && drawn("orchard") === "menubar-dock" && drawn("ghost") === "tiled" && drawn("stock") === "tiled", "known layouts draw themselves: " + [drawn("harbor"), drawn("orchard"), drawn("ghost"), drawn("stock")].join(","))
+        check(drawn("glass") === "neutral" && p.cardAt(idx("glass")).layout === "wobbly-islands", "an unknown layout draws a neutral card")
+        check(p.cardAt(idx("glass")).picture.drawn !== "taskbar-bottom", "never the Windows one")
+        check(p.cardAt(idx("harbor")).picture.colours.accent.toString() === "#4cc2ff" && p.cardAt(idx("ghost")).picture.colours.accent.toString() === p.cardAt(idx("ghost")).picture.fallbacks.tiled.accent, "an installed look in its own colours, one that is not in fallback colours")
+        check(p.cardAt(idx("ghost")).needsDownload && !p.cardAt(idx("harbor")).needsDownload, "only the one not installed says it downloads first")
+      })
+      step("a long name and a long tagline", null, null, function() {
+        var c = p.cardAt(idx("orchard"))
+        check(c.nameItem.truncated && c.nameItem.lineCount === 1, "a long name is cut to one line: " + c.nameItem.lineCount)
+        check(c.tip.text === c.label, "the full name is in the tooltip: " + c.tip.text)
+        check(!p.cardAt(idx("harbor")).nameItem.truncated, "a short name is whole")
+      })
+    }
+    if (n === 9) {
+      step("the nine, one by one", null, null, function() {
+        var t = p.cardAt(idx("paper"))
+        check(t.taglineItem.lineCount === 2 && t.taglineItem.truncated, "a long tagline is two lines, then cut: " + t.taglineItem.lineCount)
+        check(t.tip.text === t.tagline, "and whole in the tooltip")
+        check(drawn("plain") === "neutral" && p.cardAt(idx("plain")).tagline === "", "a look with no layout and no tagline draws a neutral card")
+        check(drawn("bare") === "neutral" && p.cardAt(idx("bare")).label === "bare" && p.cardAt(idx("bare")).needsDownload && p.cardAt(idx("bare")).picture.colours.accent.toString() === p.cardAt(idx("bare")).picture.fallbacks.neutral.accent, "a look with only a name: its name, a neutral card in fallback colours, taken as not installed")
+        check(p.entries[idx("plain")].preview === "", "a preview that is not an absolute path is not loaded")
+      })
+      step("a preview that loads", null, function() { return p.cardAt(idx("snap")).picture.imageShown }, function() {
+        check(p.cardAt(idx("snap")).picture.imageShown && drawn("snap") === "taskbar-bottom", "the screenshot shows; the drawing under it is its layout")
+        check(!p.cardAt(idx("harbor")).picture.imageShown, "a look without one shows its drawing")
+      })
+      step("a preview that is gone", null, function() { return p.cardAt(idx("nopic")).picture.imageStatus === Image.Error }, function() {
+        check(!p.cardAt(idx("nopic")).picture.imageShown && drawn("nopic") === "menubar-dock", "the file is not there: the drawing shows")
+      })
+    }
+    root.grab(scenario + ".png")
+    if (n === 4 || n === 9) {
+      // the keyboard: reading order across rows, Up and Down by rows, Home and End
+      step("focus the cards", function() { p.forceActiveFocus() }, null, function() { check(p.activeFocus && p.cursor === 0 && p.cardAt(0).hasCursor, "the cursor starts on the look in use") })
+      step("Right through every card and on", function() { for (var i = 0; i < n + 3; i++) kt.keyClick(Qt.Key_Right) }, null, function() { check(p.cursor === n && p.cardAt(n).hasCursor, "Right visits them in reading order, rows wrapped, and stops at the last: " + p.cursor) })
+      step("Left to the start of the second row", function() { for (var i = 0; i < n - 3; i++) kt.keyClick(Qt.Key_Left) }, null, function() { check(p.cursor === 3, "Left wraps back across the row end: " + p.cursor) })
+      step("Left past the start", function() { for (var i = 0; i < 6; i++) kt.keyClick(Qt.Key_Left) }, null, function() { check(p.cursor === 0, "and stops at the first: " + p.cursor) })
+      step("Up on the first row", function() { kt.keyClick(Qt.Key_Up) }, null, function() { check(p.cursor === 0, "Up from the first row stays") })
+      step("Down a row, and again", function() { kt.keyClick(Qt.Key_Down) }, null, function() { check(p.cursor === 3, "Down goes a row: " + p.cursor) })
+      step("Down to the last row", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Down) }, null, function() { check(p.cursor === (n === 4 ? 4 : 8), "Down from the third column: " + p.cursor) })
+      if (n === 9) {
+        step("Down from a column the last row lacks", function() { kt.keyClick(Qt.Key_Down) }, null, function() { check(p.cursor === 9, "goes to the last card: " + p.cursor) })
+        step("Down on the last row", function() { kt.keyClick(Qt.Key_Down) }, null, function() { check(p.cursor === 9, "stays on the last row") })
+        step("Up", function() { kt.keyClick(Qt.Key_Up) }, null, function() { check(p.cursor === 6, "Up goes a row: " + p.cursor) })
+      }
+      step("j and k", function() { kt.keyClick("k"); kt.keyClick("j") }, null, function() { check(p.cursor === (n === 9 ? 6 : 4), "k is Up, j is Down: " + p.cursor) })
+      step("Home", function() { kt.keyClick(Qt.Key_Home) }, null, function() { check(p.cursor === 0 && p.cardAt(0).hasCursor && !p.cardAt(1).hasCursor, "Home") })
+      step("End", function() { kt.keyClick(Qt.Key_End) }, null, function() { check(p.cursor === n && p.cardAt(n).hasCursor, "End: " + p.cursor) })
+      step("Enter on the look in use", function() { kt.keyClick(Qt.Key_Home); kt.keyClick(Qt.Key_Return) }, null, function() { check(panel.confirmLook === "" && !p.box.open && root.calls().length === 0, "asks nothing and runs nothing") })
+      step("Space on another look asks about it", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Space) }, function() { return p.box.settled && panel.confirmLook !== "" }, function() {
+        check(panel.confirmLook === "orchard" && p.box.title === "Switch to Orchard Terrace Edition with a very long name that cannot fit?", "the question names the look in full: " + p.box.title)
+        check(p.box.note === "" && p.box.body.indexOf("It takes about a minute") >= 0, "an installed look: no download note")
+      })
+      step("Escape", function() { kt.keyClick(Qt.Key_Escape) }, null, function() { check(panel.confirmLook === "" && p.activeFocus && p.cursor === 1 && root.calls().length === 0, "cancelled, the cards keep the keyboard, nothing ran") })
+      if (n === 4) {
+        step("ask for the look that is not installed", function() { root.pressCard(idx("ghost")) }, function() { return p.box.settled && panel.confirmLook === "ghost" }, function() {
+          check(p.box.title === "Switch to Ghost?", "its question: " + p.box.title)
+          check(p.box.note.indexOf("https://example.invalid/ghost") >= 0, "it says where it is downloaded from: " + p.box.note)
+        })
+        step("Escape again", function() { panel.closeOne() }, null, null)
+        step("ask for the look with the unknown layout", function() { root.pressCard(idx("glass")) }, function() { return p.box.settled && panel.confirmLook === "glass" }, null)
+        action("switch", function() { return root.pressSwitch() }, ["omalook", "set", "glass"])
+      }
+    }
+    if (n === 9) {
+      // the page of a short card scrolls, and the keyboard keeps the card it is on in view
+      step("the card in a short page", null, null, function() {
+        if (root.viewport === 0) return
+        var f = panel.scroller
+        check(f.contentHeight > f.height && f.interactive, "the page scrolls: " + f.contentHeight + " in " + f.height)
+      })
+      step("Home and then End show the card", function() { p.forceActiveFocus(); kt.keyClick(Qt.Key_Home); kt.keyClick(Qt.Key_End) }, function() { return root.viewport === 0 || panel.scroller.contentY > 0 }, function() {
+        var f = panel.scroller, c = root.rect(p.cardAt(9), f.contentItem)
+        check(c.y >= f.contentY - 1 && c.y + c.h <= f.contentY + f.height + 1, "End: the last card is in view (card " + Math.round(c.y) + ".." + Math.round(c.y + c.h) + ", view " + Math.round(f.contentY) + ".." + Math.round(f.contentY + f.height) + ")")
+      })
+      step("Home scrolls back", function() { kt.keyClick(Qt.Key_Home) }, function() { return root.viewport === 0 || panel.scroller.contentY < root.rect(p.cardAt(0), panel.scroller.contentItem).y }, function() {
+        var f = panel.scroller, c = root.rect(p.cardAt(0), f.contentItem)
+        check(c.y >= f.contentY - 1 && c.y + c.h <= f.contentY + f.height + 1, "Home: the first card is in view again")
+      })
+    }
   }
 
   // The keyboard, with real key events sent to the window (QtTest): the look cards are one Tab stop, arrows move, Enter asks,

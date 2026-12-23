@@ -21,7 +21,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | Command | What it does |
 | --- | --- |
 | `omalook list` | The known looks: installed or not, their themes and where they come from. |
-| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `label` and `tagline` (plain words for a panel, from the manifest's optional `label` and `tagline`; they fall back to `title` and `""`, and exist for a look that is not installed too), `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `ownThemes` (`{dark, light}`, each `{name, palette}` read from the installed theme's `colors.toml`, or `null` when the look is not installed; `palette` is `{background, surface, foreground, accent, colors: [red, yellow, green, cyan, blue, magenta]}`, a missing key `null`, the whole palette `null` with no readable file), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `managed` (omalook turned it on, or the look holds a record of it: `extras off` may turn it off), `description`, `default`, `label` and `summary` (plain words, from the extra's optional `label` and `summary`; they fall back to its name and `description`); the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
+| `omalook status [--json]` | The look omalook switched to, your earlier theme, the active theme (for a dressed theme: the look and the theme it was made from), and each installed look's extras (on/off). `--json` prints one JSON object instead (`look`, `switched`, `previousTheme`, `activeTheme`, `activeThemeInfo`, and `looks`: per look its `title`, `label` and `tagline` (plain words for a panel, from the manifest's optional `label` and `tagline`; they fall back to `title` and `""`, and exist for a look that is not installed too), `installState`, `dress` and `accent` (whether the look can dress themes and set an accent), `themes` (its own dark and light theme), `layout` (the manifest's optional `layout` word, or `null`) and `preview` (the absolute path of the look's own screenshot, below, or `null`: no `preview` key, the look not installed, or no regular file there), `ownThemes` (`{dark, light}`, each `{name, palette}` read from the installed theme's `colors.toml`, or `null` when the look is not installed; `palette` is `{background, surface, foreground, accent, colors: [red, yellow, green, cyan, blue, magenta]}`, a missing key `null`, the whole palette `null` with no readable file), `source` (`git` and `commit`, or `path`) and `extras` with `state`, `ours`, `managed` (omalook turned it on, or the look holds a record of it: `extras off` may turn it off), `description`, `default`, `label` and `summary` (plain words, from the extra's optional `label` and `summary`; they fall back to its name and `description`); the extras of a look that is not installed read `off`), for a panel or a script. Any other argument is an error. |
 | `omalook set LOOK [--mode dark\|light] [--extras a,b\|all\|none] [--yes]` | Switch to a look (below). |
 | `omalook set stock` | Restore your earlier theme (from a dressed theme: the theme it was made from) and turn off every extra omalook turned on. No theme file is deleted. |
 | `omalook install LOOK` | Install a look's theme files only: no extras, no theme switch. |
@@ -33,7 +33,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook dress THEME [--light\|--dark] [--accent X]`, `omalook dress --install URL [--no-switch]`, `--list`, `--remove THEME`, `--refresh-modules` | Dress an Omarchy theme in the current look, or install a theme and dress it (below). |
 | `omalook accent COLOR\|--from-wallpaper\|--reset\|--status` | The look's accent colour (below). |
 | `omalook add PATH\|GIT-URL [--commit SHA]` | Register a look from its `omalook.json`. |
-| `omalook validate PATH\|FILE` | Check a look's `omalook.json`. |
+| `omalook validate PATH\|FILE` | Check a look's `omalook.json`: problems (exit 1), and warnings (an unknown `layout`) that leave it valid. |
 
 Put `omalook` on your `PATH` with `./install.sh` (a symlink `~/.local/bin/omalook` to this folder's script; it refuses a
 file or link of that name that is not its own, and `./install.sh --uninstall` removes the link). `windows` and `macos` are
@@ -180,15 +180,26 @@ and a footer. The page is a `PageStack`: the main page, with room for drill-in p
 fade over 160 ms, through the shell's motion setting). Escape closes what was opened last: the question, then a drill-in page,
 then the card.
 
-1. **Look**: one picture card for each look, drawn as a small desktop (`MiniDesktop`: a Windows, a macOS or an Omarchy layout,
-   painted from the look's own dark colours in `status --json`'s `ownThemes`, or fallback colours while it is not installed), with
-   its name and tagline from the JSON and "Omarchy" for stock. The look in use has a 2 px accent ring and a check. A click or
+1. **Look**: one picture card for each look the status lists, however many (nothing in the panel names a look), then
+   Omarchy's own. Each card is a small desktop (`MiniDesktop`) with the look's name and tagline from the JSON ("Omarchy"
+   for stock). What it draws comes from the manifest's `layout`: `taskbar-bottom` (a full-width taskbar flush with the bottom
+   edge), `menubar-dock` (a menu bar and a dock pill) or `tiled` (a thin bar and tiled windows; Omarchy's own card is this
+   one); a look with no `layout`, or one the panel does not know, gets a plain neutral card (its wallpaper and one window, no
+   bar). It is painted from the look's own dark colours in `ownThemes`, or fallback colours while it is not installed. When
+   the look has a `preview` that loads, that screenshot is the picture (cropped to fill) and the drawing shows only while it
+   loads or if it fails; the panel loads only an absolute png, jpg or webp path with no `..`, as omalook gave it.
+   The cards are three to a row, all one size; with one look the row is that look and Omarchy (two cards, not stretched),
+   with more they wrap into rows of three and the page scrolls when it is too tall for the card. A name that does not fit
+   is cut with `…` and a tagline is cut after two lines; the whole text is in the tooltip. A look that does not say whether
+   it is installed is taken as not installed. The look in use has a 2 px accent ring and a check. A click or
    Enter opens an inline question under the cards (no window; Escape cancels): *Switch to macOS?*, what changes and how long
    it takes; a look that is not installed also says where it would be downloaded from and at which commit, and to continue
    only if you trust it. The filled button runs `omalook set LOOK` (`--yes` added for a look that is not installed, the
-   question having been the confirmation) or `omalook set stock`. The look cards are one Tab stop: arrows (or h and l) move
-   among them, Enter or Space press. When a command ends the keyboard goes back to what was pressed.
-   With no look in use ("stock") the page is the same, with the same three cards and the Omarchy one marked; the sections
+   question having been the confirmation) or `omalook set stock`. The look cards are one Tab stop: the arrows (or h, j, k
+   and l) move among them in reading order (Left and Right run on across the rows, Up and Down move a row, and Down from a
+   column the last row lacks goes to the last card), Home and End go to the first and the last, Enter or Space press, and the
+   page scrolls to keep the card in view. When a command ends the keyboard goes back to what was pressed.
+   With no look in use ("stock") the page is the same, with the Omarchy card marked; the sections
    below the cards (extras, themes, accent) are empty, as stock has no extras and nothing to dress, and the line under the
    cards says that Omarchy's own style is what you have now. Pressing the card already in use does nothing.
 2. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
@@ -290,6 +301,8 @@ one) and is registered by `omalook add`.
   "title": "Windows 11 look (omadows)",
   "label": "Windows 11",                   // optional, for a panel: the look's plain name
   "tagline": "Taskbar at the bottom, Start menu, snapping",   // optional, one line for a panel
+  "layout": "taskbar-bottom",              // optional, for a panel: how its card is drawn (below)
+  "preview": "docs/preview.png",           // optional, for a panel: a screenshot inside the look's folder (below)
   "marker": ".omadows",                    // the file every installed theme folder of the look carries
   "themes": {"dark": "omadows", "light": "omadows-light"},
   "source": {"git": "https://github.com/bmaltais/omadows"},
@@ -320,6 +333,14 @@ folder; `dress.command` and `dress.accentCommand` are checked like `extras.comma
   keys depends on the machine (a StartBar that lacks a feature does not set its key).
 - `previous-theme`: the one theme the look's installer recorded as the one to go back to (nothing if none). Used to
   find your own theme when a look's theme is active at the first switch. A look is code that runs as you: add only sources you trust. The prompt shows the source and commit first.
+
+**`layout` and `preview`** (both optional, for a panel; omalook itself does not use them). `layout` is how the panel draws
+the look's card: `taskbar-bottom`, `menubar-dock` or `tiled`. Any other word is a warning from `omalook validate` (the panel
+draws a plain card for it), and a value that is not text is an error; leave it out and the card is plain too. `preview` is a
+path inside the look's own folder to a real screenshot, `png`, `jpg` or `webp`: relative, with no `..` and no `.` part, so it
+cannot name a file outside the folder (a bad path is an error). `status --json` gives its absolute path only when the look
+is installed and the file is a regular file reached through no link at all, in the folder or in the path (a link is
+never followed); otherwise `null`. The two keys sit in the manifest, so they are part of what the pin checks.
 
 The **commit pin is not in the manifest** (a commit cannot name itself). It lives in the entry omalook keeps: built-ins in
 `looks/NAME.json` (made by `scripts/pin NAME REPO`), your own in `~/.local/share/omalook/registry/NAME.json` (made by
@@ -355,7 +376,7 @@ keys, a pin changed in one look being global, omadows' old `taskbar-memory.json`
 `tests/panel/run.sh` loads the panel's QML offscreen in a scratch shell (`quickshell` with `QT_QPA_PLATFORM=offscreen`, no
 display) against a stub `omalook`: the model reads the JSON, runs every action with the exact argument list expected, refuses
 every bad name, URL and colour, and survives a failing command and a missing `omalook`; the Look cards render from the
-fixtures (Windows, macOS, no look in use), a click asks and Escape cancels with nothing run, the busy page is dimmed and off, the
+fixtures (Windows, macOS, no look in use) and from invented ones (1, 4 and 9 looks with every `layout`, an unknown one and none, long names, a look not installed, a preview that loads and one that is gone: three to a row, no overlap, arrows, Home and End across rows, scrolling to the card, the neutral card), a click asks and Escape cancels with nothing run, the busy page is dimmed and off, the
 failure stays in the footer, the error and skeleton states show, and a keyboard scenario sends real key events (QtTest) to
 the window; the plugin's strings are checked
 against `i18n/en.json`, and `qmllint` runs when there is one. `PANEL_OUT=DIR tests/panel/run.sh` also saves pictures of the

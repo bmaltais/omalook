@@ -757,6 +757,80 @@ rm "$themes/one-light/colors.toml"
 status_json
 jq -e '.looks[] | select(.name == "one") | .ownThemes.light == {name: "one-light", palette: null}' "$scratch/status.json" >/dev/null || fail "status --json: a missing colors.toml is not a null palette: $(jq -c '.looks[] | select(.name == "one") | .ownThemes' "$scratch/status.json")"
 
+# ---- the manifest's optional layout and preview: validated (an unknown layout is a warning, a bad path an error), and in status --json
+pv=$scratch/repos/pv
+mkdir -p "$pv/img" "$scratch/outside"
+printf 'png' >"$pv/img/shot.png"
+printf 'secret' >"$scratch/outside/secret.png"
+jq '.name = "pv" | .title = "Fake pv" | .marker = ".pv" | .themes = {dark: "pv", light: "pv-light"} | .layout = "taskbar-bottom" | .preview = "img/shot.png" | del(.source)' \
+  "$scratch/repos/one/omalook.json" >"$pv/omalook.json"
+vman() { jq "$@" "$pv/omalook.json" >"$vd/omalook.json"; om validate "$vd" >"$scratch/out" 2>&1; }
+vman '.' || fail "validate rejected a manifest with layout and preview: $(cat "$scratch/out")"
+vclean() { vman "$@" && ! grep -q warning "$scratch/out"; }   # valid, and nothing to warn about
+for layout in taskbar-bottom menubar-dock tiled; do
+  vclean ".layout = \"$layout\"" || fail "validate: layout $layout was not clean: $(cat "$scratch/out")"
+done
+vclean 'del(.layout, .preview)' || fail "validate: a manifest with neither layout nor preview: $(cat "$scratch/out")"
+vman '.layout = "floating-islands"' || fail "validate: an unknown layout must not be an error: $(cat "$scratch/out")"
+grep -q 'warning: layout "floating-islands" is not one omalook knows' "$scratch/out" || fail "validate: an unknown layout gave no warning: $(cat "$scratch/out")"
+for edit in '.layout = 5' '.layout = null' '.layout = ["tiled"]'; do
+  vman "$edit" && fail "validate accepted $edit"
+  grep -q 'layout must be text' "$scratch/out" || fail "validate: no layout problem for $edit: $(cat "$scratch/out")"
+done
+# shellcheck disable=SC2016  # '$(x)' is a path to refuse, and $p is jq's
+for path in '../x.png' 'img/../../x.png' '/etc/x.png' './img/shot.png' 'img//shot.png' 'img/shot.txt' 'img/' '' 'img/shot.png/..' 'a\\b.png' 'a$(x).png' '-x.gif'; do
+  vman --arg p "$path" '.preview = $p' && fail "validate accepted the preview path '$path'"
+  grep -q 'preview must be a path inside' "$scratch/out" || fail "validate: no preview problem for '$path': $(cat "$scratch/out")"
+done
+for edit in '.preview = 5' '.preview = null' '.preview = ["a.png"]'; do
+  vman "$edit" && fail "validate accepted $edit"
+done
+vman '.preview = "a/b c/d.WEBP"' || fail "validate rejected a plain nested preview path: $(cat "$scratch/out")"
+vman '.preview = "shot.jpg"' || fail "validate rejected a jpg preview: $(cat "$scratch/out")"
+# status --json: `layout` is the text or null; `preview` is the absolute path only for an installed look, whose file is a regular one
+# reached through no link
+new_home pv
+om add "$pv" >/dev/null 2>&1 || fail "add of a look with layout and preview failed"
+# pv_is KEY WANT WHAT: status --json says KEY of the look pv is WANT (JSON)
+pv_is() {
+  status_json
+  local got
+  got=$(jq -c --arg k "$1" '.looks[] | select(.name == "pv") | .[$k]' "$scratch/status.json")
+  [[ $got == "$2" ]] || fail "status --json: $3: $1 is $got, wanted $2"
+}
+pv_edit() { jq "$@" "$pv/omalook.json" >"$pv/omalook.new" && mv "$pv/omalook.new" "$pv/omalook.json"; }
+pv_is layout '"taskbar-bottom"' "a look that is not installed"
+pv_is preview null "a look that is not installed"
+mkdir -p "$themes/pv" "$themes/pv-light" && : >"$themes/pv/.pv" && : >"$themes/pv-light/.pv"
+pv_is preview "\"$pv/img/shot.png\"" "an installed look"
+rm "$pv/img/shot.png"
+pv_is preview null "a missing preview file"
+ln -s "$scratch/outside/secret.png" "$pv/img/shot.png"
+pv_is preview null "a preview that is a link out of the folder"
+rm "$pv/img/shot.png"
+printf 'png' >"$pv/img/real.png"
+ln -s real.png "$pv/img/shot.png"
+pv_is preview null "a preview that is a link inside the folder"
+rm "$pv/img/shot.png"
+mv "$pv/img" "$scratch/outside/img" && ln -s "$scratch/outside/img" "$pv/img" && printf 'png' >"$scratch/outside/img/shot.png"
+pv_is preview null "a preview behind a linked folder"
+rm "$pv/img"
+mkdir -p "$pv/img/shot.png"
+pv_is preview null "a folder in place of the picture"
+rm -r "$pv/img"
+# a manifest that the checks would refuse is refused by status too (it never lists the look), so there is nothing to follow
+pv_edit '.preview = "../outside/secret.png"'
+om status --json >"$scratch/status.json" 2>&1 && fail "status --json read a manifest with a preview that leaves the folder" || true
+pv_edit '.preview = "img/shot.png" | del(.layout)'
+mkdir -p "$pv/img" && printf 'png' >"$pv/img/shot.png"
+pv_is layout null "a look with no layout"
+pv_is preview "\"$pv/img/shot.png\"" "a look with no layout"
+pv_edit 'del(.preview)'
+pv_is preview null "a look with no preview"
+pv_edit '.layout = "floating-islands"'
+pv_is layout '"floating-islands"' "an unknown layout is passed on as it is"
+jq -e '[.looks[] | select(.name != "pv") | [.layout, .preview]] | all(. == [null, null])' "$scratch/status.json" >/dev/null || fail "status --json: looks with neither key: $(jq -c '[.looks[] | [.name, .layout, .preview]]' "$scratch/status.json")"
+
 # ---- dress --available --json and --list --json: preview and palette added, dressedAs and active on available, the rest passed through
 new_home pe
 run "$scratch/repos/one/install.sh" --files-only

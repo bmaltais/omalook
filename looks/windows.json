@@ -4,6 +4,7 @@
   "title": "Windows 11 look (omadows)",
   "label": "Windows 11",
   "tagline": "Taskbar at the bottom, Start menu, snapping",
+  "layout": "taskbar-bottom",
   "marker": ".omadows",
   "themes": {
     "dark": "omadows",
@@ -11,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omadows",
-    "commit": "122433053ecfebd0f758a8ff2b6d99ba77113e2c"
+    "commit": "b81bd99ae65a1b1fcd408ee461c33da5a8852bc4"
   },
   "install": [
     "./install.sh",

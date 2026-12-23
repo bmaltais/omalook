@@ -1,0 +1,294 @@
+[
+ {
+  "name": "harbor",
+  "title": "Harbor look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "harbor"
+  },
+  "source": {
+   "git": "https://example.invalid/harbor",
+   "commit": "0000000000000000000000001d94ece0b265868a"
+  },
+  "extras": [],
+  "label": "Harbor",
+  "tagline": "A bar along the bottom, a menu to start from",
+  "layout": "taskbar-bottom",
+  "ownThemes": {
+   "dark": {
+    "name": "harbor",
+    "palette": {
+     "background": "#16233f",
+     "surface": "#1f2d4f",
+     "foreground": "#e8eefc",
+     "accent": "#4cc2ff",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  },
+  "preview": null
+ },
+ {
+  "name": "orchard",
+  "title": "Orchard look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "orchard"
+  },
+  "source": {
+   "git": "https://example.invalid/orchard",
+   "commit": "000000000000000000000000490cd32222b72979"
+  },
+  "extras": [],
+  "label": "Orchard Terrace Edition with a very long name that cannot fit",
+  "tagline": "Menu bar on top, a dock",
+  "layout": "menubar-dock",
+  "ownThemes": {
+   "dark": {
+    "name": "orchard",
+    "palette": {
+     "background": "#5a3c6e",
+     "surface": "#a07fb0",
+     "foreground": "#ffffff",
+     "accent": "#ffd28a",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  }
+ },
+ {
+  "name": "paper",
+  "title": "Paper look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "paper"
+  },
+  "source": {
+   "git": "https://example.invalid/paper",
+   "commit": "0000000000000000000000007612d5351408214c"
+  },
+  "extras": [],
+  "label": "Paper",
+  "tagline": "A tiled desktop with a thin bar on top, and a tagline that goes on and on and on, far past two lines of the card, so it must be cut",
+  "layout": "tiled",
+  "ownThemes": {
+   "dark": {
+    "name": "paper",
+    "palette": {
+     "background": "#f2efe6",
+     "surface": "#e3ddcc",
+     "foreground": "#33302a",
+     "accent": "#c0562b",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  }
+ },
+ {
+  "name": "glass",
+  "title": "Glass look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "glass"
+  },
+  "source": {
+   "git": "https://example.invalid/glass",
+   "commit": "00000000000000000000000059cd4cc0bf002d95"
+  },
+  "extras": [],
+  "label": "Glass",
+  "tagline": "A layout nobody here has heard of",
+  "layout": "wobbly-islands",
+  "ownThemes": {
+   "dark": {
+    "name": "glass",
+    "palette": {
+     "background": "#10303a",
+     "surface": "#1c4a58",
+     "foreground": "#d9f3f7",
+     "accent": "#34d1bf",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  }
+ },
+ {
+  "name": "plain",
+  "title": "Plain look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "plain"
+  },
+  "source": {
+   "git": "https://example.invalid/plain",
+   "commit": "00000000000000000000000076be8663a4c1acd8"
+  },
+  "extras": [],
+  "label": "Plain",
+  "ownThemes": {
+   "dark": {
+    "name": "plain",
+    "palette": {
+     "background": "#2a2a2a",
+     "surface": "#3a3a3a",
+     "foreground": "#f0f0f0",
+     "accent": "#e0b341",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  },
+  "preview": "relative/shot.png",
+  "tagline": "",
+  "layout": null
+ },
+ {
+  "name": "ghost",
+  "title": "Ghost look (fake)",
+  "installState": "missing",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "ghost"
+  },
+  "source": {
+   "git": "https://example.invalid/ghost",
+   "commit": "000000000000000000000000605588a8230e8842"
+  },
+  "extras": [],
+  "label": "Ghost",
+  "tagline": "Not installed yet",
+  "layout": "tiled",
+  "ownThemes": null
+ },
+ {
+  "name": "snap",
+  "title": "Snap look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "snap"
+  },
+  "source": {
+   "git": "https://example.invalid/snap",
+   "commit": "00000000000000000000000062b2eddf8aadbb41"
+  },
+  "extras": [],
+  "label": "Snap",
+  "tagline": "Has a real screenshot",
+  "layout": "taskbar-bottom",
+  "ownThemes": {
+   "dark": {
+    "name": "snap",
+    "palette": {
+     "background": "#202830",
+     "surface": "#2c3744",
+     "foreground": "#eeeeee",
+     "accent": "#7fb8ff",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  },
+  "preview": "__PREVIEW__"
+ },
+ {
+  "name": "nopic",
+  "title": "Nopic look (fake)",
+  "installState": "installed",
+  "dress": false,
+  "accent": false,
+  "themes": {
+   "dark": "nopic"
+  },
+  "source": {
+   "git": "https://example.invalid/nopic",
+   "commit": "000000000000000000000000473322522b5c73f8"
+  },
+  "extras": [],
+  "label": "Nopic",
+  "tagline": "Its screenshot is gone",
+  "layout": "menubar-dock",
+  "ownThemes": {
+   "dark": {
+    "name": "nopic",
+    "palette": {
+     "background": "#402020",
+     "surface": "#603030",
+     "foreground": "#ffeeee",
+     "accent": "#ff8a80",
+     "colors": [
+      "#e06c75",
+      "#e5c07b",
+      "#98c379",
+      "#56b6c2",
+      "#61afef",
+      "#c678dd"
+     ]
+    }
+   },
+   "light": null
+  },
+  "preview": "__MISSING__"
+ },
+ {
+  "name": "bare"
+ }
+]

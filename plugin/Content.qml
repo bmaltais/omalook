@@ -32,12 +32,13 @@ FocusScope {
   // An action (and the reading that follows it) dims the page; a plain read does not, or it would flicker at every opening.
   readonly property bool dimmed: acting && model.loaded
   readonly property var looks: model.status ? model.status.looks : []
-  readonly property bool stock: model.loaded && model.status.look === "stock"
+  readonly property bool stock: model.loaded && Validate.isStock(model.status.look)
   // first read pending: grey blocks; first read failed: the error page
   readonly property bool skeleton: !model.loaded && model.readError === ""
   readonly property bool errored: !model.loaded && model.readError !== ""
   readonly property alias pages: pageStack
   readonly property alias picker: lookPicker
+  readonly property alias scroller: flick
   readonly property alias footerLine: footer
   readonly property alias refreshButton: refreshButton
   readonly property alias retryButton: retryButton
@@ -66,7 +67,7 @@ FocusScope {
 
   function labelOf(info) { return info.label ? info.label : (info.title ? info.title : info.name) }
   function lookLabel(name) {
-    if (name === "stock") return strings.t("look.stock")
+    if (Validate.isStock(name)) return strings.t("look.stock")
     for (var i = 0; i < looks.length; i++) if (looks[i].name === name) return labelOf(looks[i])
     return name
   }
@@ -129,22 +130,27 @@ FocusScope {
   }
 
   // Keep the control that has the keyboard in view.
+  function reveal(item) {
+    if (!item || !flick.contentItem) return
+    for (var up = item; up; up = up.parent) {
+      if (up === flick.contentItem) {
+        var top = item.mapToItem(flick.contentItem, 0, 0).y
+        var bottom = top + item.height
+        if (top < flick.contentY) flick.contentY = Math.max(0, top - Style.spacing.lg)
+        else if (bottom > flick.contentY + flick.height) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, bottom - flick.height + Style.spacing.lg))
+        return
+      }
+    }
+  }
   Connections {
     target: root.Window.window
     ignoreUnknownSignals: true
-    function onActiveFocusItemChanged() {
-      var item = root.Window.window.activeFocusItem
-      if (!item || !flick.contentItem) return
-      for (var up = item; up; up = up.parent) {
-        if (up === flick.contentItem) {
-          var top = item.mapToItem(flick.contentItem, 0, 0).y
-          var bottom = top + item.height
-          if (top < flick.contentY) flick.contentY = Math.max(0, top - Style.spacing.lg)
-          else if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(flick.contentHeight - flick.height, bottom - flick.height + Style.spacing.lg)
-          return
-        }
-      }
-    }
+    function onActiveFocusItemChanged() { root.reveal(root.Window.window.activeFocusItem) }
+  }
+  // The look cards are one focus stop: the card under the arrow keys is the one kept in view (a mouse that hovers one moves nothing).
+  Connections {
+    target: lookPicker
+    function onCursorChanged() { Qt.callLater(function() { if (lookPicker.activeFocus && !lookPicker.pointer) root.reveal(lookPicker.cardAt(lookPicker.cursor)) }) }
   }
 
   component Block: Rectangle {
