@@ -94,6 +94,7 @@ FocusScope {
     var name = kind === "look" ? lookLabel(activity.arg) : (kind === "use" ? Validate.prettyName(activity.arg) : "")
     var label = activityLabel(activity)
     if (busy) return kind === "look" ? strings.t("status.switching").arg(name) : (activity ? strings.t("status.working").arg(label) : "")
+    if (code === 124 || code === 137) return strings.t("status.timedOut").arg(label)
     if (code === model.codeInterrupted) return strings.t("status.interrupted").arg(label)
     if (code === 0) return kind === "look" || kind === "use" ? strings.t("status.inUse").arg(name) : strings.t("status.done").arg(label)
     return kind === "look" ? strings.t("status.couldntSwitch").arg(name) : (kind === "use" ? strings.t("status.couldntUse").arg(name) : strings.t("status.failed").arg(label))

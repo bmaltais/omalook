@@ -171,7 +171,8 @@ An action keeps running when the shell reloads its plugins, which switching a lo
 panel extra, and the shell rebuilds every panel): the panel runs actions through `plugin/run-detached`, a small script that
 starts the command in a session of its own and keeps its output and exit status under `$XDG_RUNTIME_DIR/omalook-panel/`
 (mode 0700, one job at a time, only the command line and what it printed). A panel that opens after a reload finds the job,
-shows it running, and reports its result once; a job that stopped without an exit status shows *Interrupted*. Reads stay
+shows it running, and reports its result once; a job that stopped without an exit status shows *Interrupted*, and one that runs
+for more than 30 minutes is killed and shown as *Timed out* (`OMALOOK_JOB_TIMEOUT` changes the limit). Reads stay
 ordinary child processes.
 
 The card is a header (icon, *Appearance*, "Windows 11 · Frost": the look and the colours in use, and a refresh button), a page,

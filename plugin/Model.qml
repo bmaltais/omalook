@@ -62,10 +62,15 @@ Item {
 
   // The wrapper of the actions (a script beside this file; run through bash, so it needs no executable bit). It finds its job
   // folder itself, so the panel and the tests only differ by XDG_RUNTIME_DIR.
-  readonly property string wrapper: Qt.resolvedUrl("run-detached").toString().replace(/^file:\/\//, "")
+  readonly property string wrapper: decodeURIComponent(Qt.resolvedUrl("run-detached").toString().replace(/^file:\/\//, ""))
   property bool following: false        // a job is running and is polled
   property int pollFailures: 0
   property int pollInterval: 500
+  property bool ownJob: false           // this model launched the job it follows: it cleans the job's files up
+  // A job that ended is cleaned up by the panel that launched it, or by any panel once it is this many seconds old (the
+  // launcher polls every pollInterval, so one that is still there has reported it by then).
+  property int adoptAfter: 5
+  property string seenJobId: ""         // the last job this model reported, so one that was left in place is reported once
 
   // One command, its output and exit status. `finished` comes once, when the process has ended and both streams are read.
   component Runner: Process {
@@ -239,10 +244,11 @@ Item {
   // The wrapper has started the job (code 0) or could not (a job runs already, no setsid, a job folder that is not ours).
   function launched(code, err) {
     if (code !== 0) {
-      jobEnded(activity, code, err, false)
+      jobEnded(activity, code, err, "", false)
       return
     }
     pollFailures = 0
+    ownJob = true
     following = true
     pollTimer.restart()
     pollNow()
@@ -263,36 +269,43 @@ Item {
     var d = Validate.parseJson(out)
     if (code !== 0 || !d || typeof d.state !== "string") {
       // A poll that cannot run is retried; a few in a row end the wait (nothing may keep the panel busy for ever).
-      if (following && ++pollFailures >= 6) jobEnded(activity, 1, err, true)
+      if (following && ++pollFailures >= 6) jobEnded(activity, 1, err, "", ownJob)
       else if (!following) startReads()
       return
     }
     pollFailures = 0
     var job = d.job && typeof d.job === "object" ? d.job : null
     var seen = job && typeof job.kind === "string" ? { kind: job.kind, arg: typeof job.arg === "string" ? job.arg : "" } : null
+    var id = job && typeof job.id === "string" ? job.id : ""
+    var log = typeof d.log === "string" ? d.log : ""
     if (d.state === "running" && seen) {
-      // A job of an earlier panel (or the one this panel started): busy until it ends.
+      // A job of an earlier panel, or of another one: busy until it ends.
       if (!following) { activity = seen; acting = true; reading = false; following = true; pollTimer.restart() }
-    } else if (d.state === "done" && seen) {
-      jobEnded(seen, typeof d.code === "number" ? d.code : 1, typeof d.log === "string" ? d.log : "", true)
-    } else if (d.state === "interrupted" && seen) {
-      jobEnded(seen, codeInterrupted, typeof d.log === "string" ? d.log : "", true)
-    } else if (following) {
-      // The job was cleaned away by another panel while this one waited: nothing is left to report but that it is gone.
-      jobEnded(activity, codeInterrupted, "", true)
+    } else if ((d.state === "done" || d.state === "interrupted") && seen) {
+      if (!following && id !== "" && id === seenJobId) { startReads(); return }   // reported already
+      var done = d.state === "done"
+      jobEnded(seen, done ? (typeof d.code === "number" ? d.code : 1) : codeInterrupted, log, id,
+               ownJob || !done || (typeof d.age === "number" && d.age >= adoptAfter))
     } else {
+      // No job: another panel reported and cleaned it first, or there never was one. That is not an interruption (only the
+      // state "interrupted" is): read the data and show nothing.
+      following = false
+      ownJob = false
+      pollTimer.stop()
       startReads()
     }
   }
 
-  // The job is over: keep what it said, forget its files, and read the data again.
-  function jobEnded(job, code, log, hadJob) {
+  // The job is over: keep what it said, clean its files when this model should (a failed start has none), and read the data again.
+  function jobEnded(job, code, log, id, clean) {
     following = false
     pollTimer.stop()
+    ownJob = false
+    if (id !== "") seenJobId = id
     lastActivity = job
     lastCode = code
     logText = Validate.tail(String(log).replace(/\n+$/, ""), 14, 3000)
-    if (hadJob) cleanRun.start(wrapperArgv(["clean"]))
+    if (clean) cleanRun.start(wrapperArgv(["clean"]))
     else startReads()
   }
 

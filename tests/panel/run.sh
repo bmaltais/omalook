@@ -46,7 +46,7 @@ wd start test one -- bash -c 'sleep 0.6; printf "%s|" "$@"; echo err >&2; exit 3
 wd start test two -- true 2>/dev/null
 [[ $? == 75 ]] || fail "run-detached: a second job was not refused with 75"
 [[ $(wd poll | jq -r '.state + " " + .job.kind + " " + (.job.argv | length | tostring)') == "running test 7" ]] || fail "run-detached: poll did not say running: $(wd poll)"
-[[ $(jq -r 'keys | join(",")' "$wrun/omalook-panel/job.json") == "arg,argv,id,kind,label,pid,startedAt" ]] || fail "run-detached: job.json has other keys: $(jq -c keys "$wrun/omalook-panel/job.json")"
+[[ $(jq -r 'keys | join(",")' "$wrun/omalook-panel/job.json") == "arg,argv,id,kind,label,pid,pidStart,startedAt" ]] || fail "run-detached: job.json has other keys: $(jq -c keys "$wrun/omalook-panel/job.json")"
 for _ in $(seq 60); do [[ $(wd poll | jq -r .state) == running ]] || break; sleep 0.1; done
 [[ $(wd poll | jq -r '.state + " " + (.code | tostring)') == "done 3" ]] || fail "run-detached: poll did not say done 3: $(wd poll)"
 [[ $(wd poll | jq -r .log) == $'$(touch pwned)|--x y|it\'s|err' ]] || fail "run-detached: the output or the argv changed: $(wd poll | jq -c .log)"
@@ -67,8 +67,42 @@ seed_job() {
     interrupted) printf 'partial output\n' >"$jd/job.log" ;;
     *) printf 'stub omalook: extras off floating\nfinished while the panel was gone\n' >"$jd/job.log"; echo 0 >"$jd/job.exit" ;;
   esac
-  [[ $2 != old ]] || touch -d '11 minutes ago' "$jd/job.exit"
+  # a result that is not fresh: any panel may clean it (the one that launched it would have reported it by now)
+  case $2 in old) touch -d '11 minutes ago' "$jd/job.exit" ;; finished) touch -d '1 minute ago' "$jd/job.exit" ;; esac
 }
+
+# a job.json that is not JSON is no job, and does not stop the next one
+printf '{"id": ' >"$wrun/omalook-panel/job.json"
+[[ $(wd poll) == '{"state":"none"}' && ! -e $wrun/omalook-panel/job.json ]] || fail "run-detached: a broken job.json was not read as none and removed"
+
+# four starts at once: one wins, three get 75, and job.json is the winner's, whole, and read as running. Five trials, each against
+# a fresh folder, a dead job and a finished one (trials run side by side, in folders of their own).
+race_trial() { # race_trial N fresh|dead|finished
+  local rd=$scratch/wrap/race-$1 i winner=0 won=0 busy=0 rc
+  mkdir -p "$rd"
+  case $2 in
+    dead) seed_job "$rd" interrupted ;;
+    finished) seed_job "$rd" finished ;;
+  esac
+  for i in 1 2 3 4; do (XDG_RUNTIME_DIR=$rd bash "$w" start "t$i" x -- sleep 2 2>/dev/null; echo $? >"$rd/rc$i") & done
+  wait
+  for i in 1 2 3 4; do
+    rc=$(<"$rd/rc$i")
+    if [[ $rc == 0 ]]; then won=$((won + 1)); winner=$i; elif [[ $rc == 75 ]]; then busy=$((busy + 1)); fi
+  done
+  [[ $won == 1 && $busy == 3 ]] || { echo "FAIL: run-detached race $1 ($2): $won starts won and $busy were refused"; return; }
+  local job
+  job=$(jq -c . "$rd/omalook-panel/job.json" 2>/dev/null) || { echo "FAIL: run-detached race $1 ($2): job.json is not JSON"; return; }
+  [[ $(jq -r .kind <<<"$job") == "t$winner" ]] || echo "FAIL: run-detached race $1 ($2): job.json is not the winner's: $job"
+  [[ $(XDG_RUNTIME_DIR=$rd bash "$w" poll | jq -r '.state + " " + .job.kind') == "running t$winner" ]] || echo "FAIL: run-detached race $1 ($2): poll did not say running"
+  [[ -z $(find "$rd/omalook-panel" -name 'claim.*' -o -name 'run.*') ]] || echo "FAIL: run-detached race $1 ($2): temp files were left"
+}
+for n in 1 2 3 4 5; do
+  case $n in 1 | 2) kind=fresh ;; 3 | 4) kind=dead ;; *) kind=finished ;; esac
+  race_trial "$n" "$kind" >"$scratch/wrap/race-$n.out" &
+done
+wait
+cat "$scratch/wrap/"race-?.out | grep -q FAIL && { cat "$scratch/wrap/"race-?.out; failed=1; }
 
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
@@ -87,10 +121,12 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   [[ $name != slow ]] || echo 2 >"$state/slow"
   [[ $name != busy ]] || echo 2 >"$state/hold"
   [[ $name != keys ]] || echo 1 >"$state/hold"
+  local job_timeout=
+  [[ $name != timeout ]] || job_timeout=1
   if [[ $bin == bin ]]; then path=$here/bin:/usr/bin:/bin; else path=/usr/bin:/bin; fi
   # No display of any kind: the card is drawn offscreen with the software renderer.
   (cd "$scratch" && env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE \
-    HOME="$home" XDG_RUNTIME_DIR="$run" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
+    HOME="$home" XDG_RUNTIME_DIR="$run" OMALOOK_JOB_TIMEOUT="$job_timeout" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
     PANEL_STATE="$state" PANEL_SCENARIO="$name" PANEL_OUT="$out" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
     timeout 90 quickshell -p "$cfg" --no-color >"$log" 2>&1 </dev/null)
@@ -124,6 +160,8 @@ run_scenario stock stock.status.json
 run_scenario busy windows.status.json
 run_scenario keys windows.status.json
 run_scenario detach windows.status.json
+run_scenario twomodels windows.status.json
+run_scenario timeout windows.status.json
 run_scenario finished windows.status.json
 run_scenario interrupted windows.status.json
 run_scenario old windows.status.json

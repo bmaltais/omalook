@@ -125,6 +125,8 @@ ShellRoot {
     else if (scenario === "busy") busyLook()
     else if (scenario === "keys") keys()
     else if (scenario === "detach") detach()
+    else if (scenario === "twomodels") twomodels()
+    else if (scenario === "timeout") timeout()
     else if (scenario === "finished") finished()
     else if (scenario === "interrupted") interrupted()
     else if (scenario === "old") old()
@@ -470,7 +472,8 @@ ShellRoot {
   property int stubWas: 0
 
   function detach() {
-    var fresh = function() { var m = modelComp.createObject(root); m.refresh(); return m }
+    // adoptAfter 0: this model cleans a finished job up at once (the default waits for the panel that launched it)
+    var fresh = function() { var m = modelComp.createObject(root, { adoptAfter: 0 }); m.refresh(); return m }
     var settled = function() { return root.oldModel.loaded && !root.oldModel.busy }
     step("a model reads", function() { root.oldModel = fresh() }, settled, function() { check(root.oldModel.loaded && root.oldModel.lastActivity === null, "it has read the data and has no earlier action") })
     step("a held action starts", function() {
@@ -478,7 +481,7 @@ ShellRoot {
       check(root.oldModel.setExtra("floating", false) === true, "accepted")
     }, function() { return root.readFile(root.jobDir + "/job.json") !== "" && root.stubPid() > 0 && root.alive(root.stubPid()) && root.oldModel.following }, function() {
       var job = JSON.parse(root.readFile(root.jobDir + "/job.json"))
-      check(Object.keys(job).sort().join(",") === "arg,argv,id,kind,label,pid,startedAt", "job.json holds the label and the argv only: " + Object.keys(job).sort().join(","))
+      check(Object.keys(job).sort().join(",") === "arg,argv,id,kind,label,pid,pidStart,startedAt", "job.json holds the label and the argv only: " + Object.keys(job).sort().join(","))
       check(job.kind === "extraOff" && job.arg === "floating" && JSON.stringify(job.argv) === JSON.stringify(["omalook", "extras", "off", "floating"]), "it names the action and its real command")
       check(root.oldModel.acting && root.oldModel.busy && root.oldModel.activity.kind === "extraOff", "the model is busy with it")
       root.stubWas = root.stubPid()
@@ -506,6 +509,44 @@ ShellRoot {
       check(root.oldModel.lastActivity === null && root.calls().length === 1, "the next model has nothing to report, and nothing ran again")
     })
     step("done", function() { root.oldModel.destroy(); root.oldModel = null }, null, null)
+  }
+
+  // Two panels (a bar widget on each monitor) follow one job: both end in a state with no error, and none says Interrupted.
+  property var modelB: null
+  function twomodels() {
+    var settledB = function() { return root.modelB.loaded && !root.modelB.busy }
+    step("two models read", function() { root.oldModel = modelComp.createObject(root); root.oldModel.refresh(); root.modelB = modelComp.createObject(root); root.modelB.refresh() },
+         function() { return root.oldModel.loaded && !root.oldModel.busy && root.modelB.loaded && !root.modelB.busy }, null)
+    step("the first starts a held action, the second sees it", function() {
+      root.writeFile(root.stateDir + "/gate", "hold\n")
+      check(root.oldModel.setExtra("floating", false) === true, "accepted")
+    }, function() { return root.oldModel.following }, function() { root.modelB.refresh() })
+    step("the second follows it", null, function() { return root.modelB.acting && root.modelB.following }, function() {
+      check(root.modelB.activity.kind === "extraOff" && root.modelB.setLook("stock") === false, "it is busy with the job of the first")
+    })
+    step("released", function() { root.writeFile(root.stateDir + "/gate", "go\n") }, function() {
+      return !root.oldModel.busy && !root.modelB.busy && root.oldModel.lastActivity !== null
+    }, function() {
+      check(root.oldModel.lastCode === 0 && root.oldModel.lastActivity.kind === "extraOff", "the first reports the result")
+      // the second reports it too, or, when the first cleaned the files before its next poll, reports nothing: never an error
+      var b = root.modelB
+      check(b.lastCode !== b.codeInterrupted && (b.lastActivity === null || (b.lastActivity.kind === "extraOff" && b.lastCode === 0)), "the second has no interruption: " + b.lastCode + " " + JSON.stringify(b.lastActivity))
+      check(!b.following && !root.oldModel.following && root.calls().length === 1, "both stopped following, and the command ran once")
+    }, 12000)
+    step("done", function() { root.oldModel.destroy(); root.modelB.destroy(); root.oldModel = null; root.modelB = null }, null, null)
+  }
+
+  // A command that hangs is killed after the job timeout (run.sh sets it to one second) and reported as a failure.
+  function timeout() {
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("hold the command", function() { root.writeFile(root.stateDir + "/gate", "hold\n") }, null, null)
+    action("a hung command", function() { return panel.model.setExtra("floating", false) }, ["omalook", "extras", "off", "floating"])
+    step("it was killed and reported", null, null, function() {
+      var f = panel.footerLine
+      check(panel.model.lastCode === 124, "its exit status is 124: " + panel.model.lastCode)
+      check(f.visible && f.failed && f.text === "Timed out after 30 minutes: Turn off floating", "the footer says so: " + f.text)
+      check(!root.alive(root.stubPid()), "the command is gone")
+    })
   }
 
   // Job files a panel before this one left (run.sh made them before the shell started)

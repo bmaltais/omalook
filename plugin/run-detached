@@ -17,64 +17,93 @@
 # startedAt, pid), job.log (the command's stdout and stderr) and job.exit (its exit status, written last). Nothing else is kept,
 # and job.json holds the command line only.
 #
-# poll prints {"state":"none"}, {"state":"running","job":J}, {"state":"done","job":J,"code":N,"log":TEXT} or
+# poll prints {"state":"none"}, {"state":"running","job":J}, {"state":"done","job":J,"code":N,"age":SECONDS,"log":TEXT} or
 # {"state":"interrupted","job":J,"log":TEXT} (the wrapper is gone and left no exit status). A finished job older than ten
-# minutes is removed and read as none. Exit status of start: the command's start status, 75 when a job is running already,
-# 78 when the job folder is not private to this user, 70 when the wrapper did not come up.
+# minutes, and a job.json that is not valid JSON, read as none. The command gets $OMALOOK_JOB_TIMEOUT (default 30m) and is
+# killed after it (exit 124, or 137 when it ignores the signal). Exit status of start: 75 when a job is running already (or
+# another start is claiming one at this moment), 78 when the job folder is not private to this user, 70 when the wrapper did
+# not come up.
+#
+# Claiming is race free: start holds an flock on the job folder while it checks for a job, removes what a finished or dead job
+# left and links a complete job.json (written to a temp file of its own) into place with ln, which fails when one exists.
+# Nothing ever rewrites job.json in place: the wrapper replaces it by rename.
 set -u
 umask 077
 
 dir=${XDG_RUNTIME_DIR:-/tmp}/omalook-panel
 self=$(readlink -f "${BASH_SOURCE[0]}")
 keep_seconds=600
+run_timeout=${OMALOOK_JOB_TIMEOUT:-30m}
 
 die() { echo "run-detached: $2" >&2; exit "$1"; }
 
-# The folder is ours and private: /tmp is shared, and a folder or link someone else made there is not trusted.
+# The folder is ours and not a link: /tmp is shared, and a folder or link someone else made there is not trusted.
+dir_ours() { [[ -d $dir && ! -L $dir && $(stat -c %u "$dir") == "$(id -u)" ]]; }
 ensure_dir() {
   [[ ! -L $dir ]] || die 78 "$dir is a link."
   [[ -d $dir ]] || mkdir -m 700 "$dir" 2>/dev/null || [[ -d $dir ]] || die 78 "cannot make $dir."
-  [[ $(stat -c %u "$dir") == "$(id -u)" ]] || die 78 "$dir belongs to someone else."
+  dir_ours || die 78 "$dir belongs to someone else."
   chmod 700 "$dir"
 }
 
-# Is this pid one of ours (a run-detached process), and not some process that took the number later?
+# The start time of a process (field 22 of /proc/PID/stat), so that a pid a later process took is not taken for the job.
+proc_start() {
+  local s
+  s=$(<"/proc/$1/stat") 2>/dev/null || return 1
+  s=${s##*) }
+  local -a f
+  read -ra f <<<"$s"
+  echo "${f[19]:-}"
+}
+
+# alive PID START: this pid is a run-detached process that started when the job says.
 alive() {
-  [[ $1 =~ ^[0-9]+$ && -r /proc/$1/cmdline ]] || return 1
+  [[ $1 =~ ^[0-9]+$ && -r /proc/$1/cmdline && -n ${2:-} && $(proc_start "$1") == "$2" ]] || return 1
   tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -qF run-detached
 }
 
-job_pid() { jq -r '.pid // empty' "$dir/job.json" 2>/dev/null; }
-forget() { rm -f "$dir/job.json" "$dir/job.log" "$dir/job.exit" "$dir/job.json.tmp" "$dir/job.exit.tmp"; }
+job_alive() {
+  local pid pstart
+  IFS=$'\t' read -r pid pstart < <(jq -r '[.pid, .pidStart] | @tsv' "$dir/job.json" 2>/dev/null)
+  alive "${pid:-}" "${pstart:-}"
+}
+forget() { rm -f "$dir/job.json" "$dir/job.log" "$dir/job.exit" "$dir/job.exit.tmp"; }
 log_tail() { tail -c 8192 "$dir/job.log" 2>/dev/null | jq -Rs . 2>/dev/null || echo '""'; }
+
+# Take the lock of the folder (fd 9, a read-only open of the directory), or give up at once: whoever has it is claiming or cleaning.
+lock() { exec 9<"$dir" && flock -n 9; }
 
 start() {
   (($# >= 3)) || die 64 "usage: run-detached start KIND ARG -- COMMAND [ARGS...]"
-  local kind=$1 arg=$2 id json claim
+  local kind=$1 arg=$2 id json claim pstart
   shift 2
   [[ ${1:-} == -- ]] && shift
   (($#)) || die 64 "no command."
   ensure_dir
+  lock || die 75 "a job is running already."
   if [[ -e $dir/job.json ]]; then
     # a job that runs: refuse. Anything left of a finished or dead one is replaced.
-    if [[ ! -e $dir/job.exit ]] && alive "$(job_pid)"; then die 75 "a job is running already."; fi
+    if [[ ! -e $dir/job.exit && $(job_state) == running ]]; then die 75 "a job is running already."; fi
     forget
   fi
   id=$(date +%s%N)-$$
+  pstart=$(proc_start $$) || die 70 "cannot read /proc."
   # The claim carries this process' pid until the wrapper writes its own: a reader sees a live job in between.
-  json=$(jq -nc --arg id "$id" --arg kind "$kind" --arg arg "$arg" --argjson pid $$ --argjson startedAt "$(date +%s)" \
-    '{id: $id, kind: $kind, arg: $arg, label: ($ARGS.positional | join(" ")), argv: $ARGS.positional, startedAt: $startedAt, pid: $pid}' --args -- "$@") ||
+  json=$(jq -nc --arg id "$id" --arg kind "$kind" --arg arg "$arg" --argjson pid $$ --arg pidStart "$pstart" --argjson startedAt "$(date +%s)" \
+    '{id: $id, kind: $kind, arg: $arg, label: ($ARGS.positional | join(" ")), argv: $ARGS.positional, startedAt: $startedAt, pid: $pid, pidStart: $pidStart}' --args -- "$@") ||
     die 70 "cannot write the job."
-  claim=$dir/job.json.tmp
-  printf '%s\n' "$json" >"$claim"
-  # ln fails when job.json exists: the claim is atomic, and a second start cannot take it.
+  claim=$(mktemp "$dir/claim.XXXXXX") || die 70 "cannot write the job."
+  printf '%s\n' "$json" >"$claim" || { rm -f "$claim"; die 70 "cannot write the job."; }
+  # ln fails when job.json exists: a losing start only removes its own temp file.
   ln "$claim" "$dir/job.json" 2>/dev/null || { rm -f "$claim"; die 75 "a job is running already."; }
   rm -f "$claim"
-  : >"$dir/job.log"
-  setsid -f bash "$self" run -- "$@" </dev/null >/dev/null 2>&1 || { forget; die 70 "setsid could not start the job."; }
+  : >"$dir/job.log" || { forget; die 70 "cannot write the job."; }
+  exec 9>&-
+  # fd 9 is closed above, so the detached wrapper does not inherit the lock
+  setsid -f bash "$self" run "$id" -- "$@" </dev/null >/dev/null 2>&1 || { forget; die 70 "setsid could not start the job."; }
   local i
   for ((i = 0; i < 100; i++)); do
-    [[ $(job_pid) != "$$" ]] && return 0
+    [[ $(jq -r '.pid' "$dir/job.json" 2>/dev/null) != "$$" ]] && return 0
     sleep 0.05
   done
   die 70 "the job did not start."
@@ -82,46 +111,58 @@ start() {
 
 # The detached wrapper: its pid replaces the claim, then the command runs and its status is written last.
 run() {
+  local id=$1 tmp code pstart
+  shift
   [[ ${1:-} == -- ]] && shift
-  local code
-  jq --argjson pid $$ '.pid = $pid' "$dir/job.json" >"$dir/job.json.tmp" && mv -f "$dir/job.json.tmp" "$dir/job.json"
-  "$@" >"$dir/job.log" 2>&1 </dev/null
+  pstart=$(proc_start $$) || exit 70
+  [[ $(jq -r '.id' "$dir/job.json" 2>/dev/null) == "$id" ]] || exit 70   # not our job any more: run nothing
+  tmp=$(mktemp "$dir/run.XXXXXX") || exit 70
+  if ! jq --argjson pid $$ --arg pidStart "$pstart" '.pid = $pid | .pidStart = $pidStart' "$dir/job.json" >"$tmp" || ! mv -f "$tmp" "$dir/job.json"; then
+    rm -f "$tmp"
+    exit 70
+  fi
+  timeout --kill-after=10s "$run_timeout" "$@" >"$dir/job.log" 2>&1 </dev/null
   code=$?
-  printf '%s\n' "$code" >"$dir/job.exit.tmp"
-  mv -f "$dir/job.exit.tmp" "$dir/job.exit"
+  if ! printf '%s\n' "$code" >"$dir/job.exit.tmp" || ! mv -f "$dir/job.exit.tmp" "$dir/job.exit"; then rm -f "$dir/job.exit.tmp"; fi
 }
 
-# state: prints "none", "running", "done" or "interrupted" (a finished job older than keep_seconds is forgotten, and reads as none).
+# none | running | done | interrupted. A job.json that is not JSON, and a finished job older than keep_seconds, are none.
 job_state() {
-  [[ -e $dir/job.json ]] || { [[ -e $dir/job.exit ]] && forget; echo none; return; }
+  [[ -e $dir/job.json ]] || { echo none; return; }
+  jq -e 'type == "object"' "$dir/job.json" >/dev/null 2>&1 || { echo none; return; }
   if [[ -e $dir/job.exit ]]; then
-    if (($(date +%s) - $(stat -c %Y "$dir/job.exit") > keep_seconds)); then forget; echo none; else echo "done"; fi
-  elif alive "$(job_pid)"; then echo running
+    if (($(date +%s) - $(stat -c %Y "$dir/job.exit" 2>/dev/null || echo 0) > keep_seconds)); then echo none; else echo "done"; fi
+  elif job_alive; then echo running
   else echo interrupted
   fi
 }
 
 poll() {
-  [[ -d $dir && ! -L $dir ]] || { echo '{"state":"none"}'; return; }
-  local state job code
+  dir_ours || { echo '{"state":"none"}'; return; }
+  local state job code age
   state=$(job_state)
-  job=$(jq -c . "$dir/job.json" 2>/dev/null || echo null)
+  job=$(jq -c . "$dir/job.json" 2>/dev/null) || job=null
   case $state in
     running) jq -nc --argjson job "$job" '{state: "running", job: $job}' ;;
     done)
-      code=$(tr -dc '0-9' <"$dir/job.exit")
-      jq -nc --argjson job "$job" --argjson code "${code:-1}" --argjson log "$(log_tail)" '{state: "done", job: $job, code: $code, log: $log}' ;;
+      # another panel may have cleaned the job between the state and now: then there is nothing to report
+      code=$(tr -dc '0-9' <"$dir/job.exit" 2>/dev/null)
+      [[ -n $code && -n $job && $job != null ]] || { echo '{"state":"none"}'; return; }
+      age=$(($(date +%s) - $(stat -c %Y "$dir/job.exit" 2>/dev/null || date +%s)))
+      jq -nc --argjson job "$job" --argjson code "$code" --argjson age "$age" --argjson log "$(log_tail)" '{state: "done", job: $job, code: $code, age: $age, log: $log}' ;;
     interrupted) jq -nc --argjson job "$job" --argjson log "$(log_tail)" '{state: "interrupted", job: $job, log: $log}' ;;
-    *) echo '{"state":"none"}' ;;
+    *)
+      echo '{"state":"none"}'
+      # what a long finished job or a broken job.json left is removed (clean never touches a running job)
+      if [[ -e $dir/job.json || -e $dir/job.exit ]]; then clean; fi ;;
   esac
 }
 
+# Remove the files of a finished or dead job. Does nothing while a job runs or while another start or clean holds the lock.
 clean() {
-  [[ -d $dir && ! -L $dir ]] || return 0
-  case $(job_state) in
-    running) die 75 "a job is running." ;;
-    *) forget ;;
-  esac
+  dir_ours || return 0
+  lock || return 0
+  if [[ $(job_state) != running ]]; then forget; fi
 }
 
 case ${1:-} in
