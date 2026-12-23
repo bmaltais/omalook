@@ -1179,7 +1179,7 @@ panel_enabled() { # prints enabled, disabled or unknown (no running shell to ask
 }
 
 panel_install() {
-  local stage
+  local stage replaced=''
   [[ -f $panel_src/manifest.json ]] || die "there is no plugin folder next to omalook ($panel_src)."
   jq -e --arg id "$panel_id" '.id == $id' "$panel_src/manifest.json" >/dev/null 2>&1 || die "$panel_src/manifest.json is not the panel's ($panel_id)."
   panel_check_dest || exit 1
@@ -1188,11 +1188,18 @@ panel_install() {
   chmod 755 "$stage"
   if ! cp -R "$panel_src/." "$stage/"; then rm -rf "${stage:?}"; die "could not copy $panel_src."; fi
   echo "Installed by omalook panel install. Installing again replaces this folder; omalook panel remove deletes it." >"$stage/$panel_marker"
+  [[ -d $panel_dest ]] && replaced=1
   rm -rf "${panel_dest:?}"
   mv "$stage" "$panel_dest"
   say "installed the panel in $panel_dest"
   # The running shell has to know the new folder before it can put the widget on the bar; both are best effort.
   omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  # A rescan does not reload code the shell already runs: after replacing an installed copy the old QML would keep
+  # running against the new strings. Reload the plugins then.
+  if [[ -n $replaced ]]; then
+    omarchy-shell -q shell reloadPlugins >/dev/null 2>&1 || true
+    say "replaced the earlier copy; the shell was told to reload plugins (if the panel still looks old: omarchy-shell shell reloadPlugins)"
+  fi
   if omarchy bar put "$panel_id" --section right >/dev/null 2>&1; then
     say "its icon is on the bar. Open it with that icon, or: omalook panel open"
   else

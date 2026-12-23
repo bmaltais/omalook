@@ -958,12 +958,15 @@ diff -r -q -x .omalook "$root/plugin" "$pdest" >/dev/null || fail "panel install
 [[ $(jq -r .id "$pdest/manifest.json") == "$pid" ]] || fail "panel install: wrong manifest"
 [[ -z $(find "$home/.config/omarchy/plugins" -name '.io.github*') ]] || fail "panel install: left a temporary folder"
 grep -qx "shell: -q shell rescanPlugins" "$home/shellcalls" || fail "panel install: the shell was not told to rescan: $(cat "$home/shellcalls")"
+grep -q reloadPlugins "$home/shellcalls" && fail "a first panel install reloaded the plugins"
 grep -qx "bar put $pid --section right" "$home/shellcalls" || fail "panel install: the widget was not put on the bar: $(cat "$home/shellcalls")"
 run env PANEL_LIST="[{\"id\":\"$pid\",\"enabled\":true}]" "$root/omalook" panel status >"$scratch/out" 2>&1
 grep -q 'installed, up to date.*; enabled in the shell' "$scratch/out" || fail "panel status after install: $(cat "$scratch/out")"
 # again: the same result, the folder replaced (also a stale file of ours)
 echo stale >"$pdest/stale.txt"
+: >"$home/shellcalls"
 om panel install >/dev/null 2>&1 || fail "panel install twice failed"
+grep -qx "shell: -q shell reloadPlugins" "$home/shellcalls" || fail "panel install over an installed copy: the shell was not told to reload: $(cat "$home/shellcalls")"
 [[ ! -e $pdest/stale.txt && -f $pdest/.omalook ]] || fail "panel install twice: did not replace the folder"
 echo changed >"$pdest/Panel.qml"
 om panel status 2>&1 | grep -q 'differs' || fail "panel status: a changed copy is not noticed"
