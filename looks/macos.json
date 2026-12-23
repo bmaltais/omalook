@@ -11,7 +11,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "664aa326d464cd6ecc425af4f5ad3d25137ed1a7"
+    "commit": "727555489a69d7c72f41be3a32bc8bd092a95301"
   },
   "install": [
     "./install.sh",
@@ -40,6 +40,13 @@
         "default": true,
         "label": "Glassy settings",
         "summary": "A settings icon on the bar that opens a small window to change the look."
+      },
+      {
+        "name": "dock",
+        "description": "StartBar off, Omarchy's dock at the bottom (StartDock, once installed, instead); put back on off",
+        "default": true,
+        "label": "Dock instead of taskbar",
+        "summary": "Turns StartBar off and uses a dock at the bottom, as macOS does."
       }
     ]
   }
