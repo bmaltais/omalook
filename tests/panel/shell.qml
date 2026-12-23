@@ -152,6 +152,19 @@ ShellRoot {
       var redress = m.lookInfo.extras.filter(function(x) { return x.name === "redress" })[0]
       check(redress && redress.state === "off" && redress.description.indexOf("windows-THEME") >= 0, "the redress extra comes with its description")
     })
+    // each theme row draws what its record has: a picture that loads, else the palette tile, else a plain one
+    step("the theme rows draw their pictures", null, function() {
+      var d = panel.legacy.dressedRows, u = panel.legacy.undressedRows
+      return d.count === 3 && u.count === 3 && d.itemAt(0).thumb.imageShown && u.itemAt(2).thumb.imageShown
+    }, function() {
+      var d = panel.legacy.dressedRows, u = panel.legacy.undressedRows
+      var kinds = function(rows) { var out = []; for (var i = 0; i < rows.count; i++) out.push(rows.itemAt(i).thumb.kind); return out.join(",") }
+      check(kinds(d) === "preview,preview,plain", "dressed themes: a picture, a picture that is not a file, no picture and no palette: " + kinds(d))
+      check(kinds(u) === "palette,plain,preview", "themes not dressed: the palette, nothing, a picture: " + kinds(u))
+      check(d.itemAt(0).thumb.imageShown && !d.itemAt(1).thumb.imageShown && !d.itemAt(2).thumb.imageShown, "only the picture that is a file is shown")
+      check(d.itemAt(1).thumb.colours !== null && u.itemAt(0).thumb.colours.colors.length === 6, "the palette is under a picture that fails, and has its six colours")
+      check(u.itemAt(1).thumb.colours === null && u.itemAt(1).thumb.imageLoader.item === null, "a plain tile has no palette and loads no image")
+    })
     step("the look cards come from the JSON", null, null, function() {
       var p = panel.picker
       check(root.labels() === "macOS,Windows 11,Omarchy", "three cards, named by the JSON (and Omarchy for stock): " + root.labels())

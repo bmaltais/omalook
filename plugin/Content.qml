@@ -42,6 +42,7 @@ FocusScope {
   readonly property alias footerLine: footer
   readonly property alias refreshButton: refreshButton
   readonly property alias retryButton: retryButton
+  readonly property alias legacy: legacy
 
   // What is being asked, and whether the output is open. Closing the panel does not forget it; running anything does.
   property string confirmLook: ""
@@ -397,6 +398,7 @@ FocusScope {
 
         // ---- extras, themes and accent: the old sections, until steps 3 to 5 replace them
         Legacy {
+          id: legacy
           visible: root.model.loaded
           width: parent.width
           model: root.model
