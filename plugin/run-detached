@@ -75,15 +75,16 @@ lock() { exec 9<"$dir" && flock -n 9; }
 
 start() {
   (($# >= 3)) || die 64 "usage: run-detached start KIND ARG -- COMMAND [ARGS...]"
-  local kind=$1 arg=$2 id json claim pstart
+  local kind=$1 arg=$2 id json claim pstart state exit_code
   shift 2
   [[ ${1:-} == -- ]] && shift
   (($#)) || die 64 "no command."
   ensure_dir
-  lock || die 75 "a job is running already."
+  lock || die 75 "another start or clean holds the job folder."
   if [[ -e $dir/job.json ]]; then
     # a job that runs: refuse. Anything left of a finished or dead one is replaced.
-    if [[ ! -e $dir/job.exit && $(job_state) == running ]]; then die 75 "a job is running already."; fi
+    job_state
+    if [[ $state == running ]]; then die 75 "a job is running already."; fi
     forget
   fi
   id=$(date +%s%N)-$$
@@ -95,7 +96,7 @@ start() {
   claim=$(mktemp "$dir/claim.XXXXXX") || die 70 "cannot write the job."
   printf '%s\n' "$json" >"$claim" || { rm -f "$claim"; die 70 "cannot write the job."; }
   # ln fails when job.json exists: a losing start only removes its own temp file.
-  ln "$claim" "$dir/job.json" 2>/dev/null || { rm -f "$claim"; die 75 "a job is running already."; }
+  ln "$claim" "$dir/job.json" 2>/dev/null || { rm -f "$claim"; die 75 "job.json exists already."; }
   rm -f "$claim"
   : >"$dir/job.log" || { forget; die 70 "cannot write the job."; }
   exec 9>&-
@@ -123,33 +124,49 @@ run() {
   fi
   timeout --kill-after=10s "$run_timeout" "$@" >"$dir/job.log" 2>&1 </dev/null
   code=$?
-  if ! printf '%s\n' "$code" >"$dir/job.exit.tmp" || ! mv -f "$dir/job.exit.tmp" "$dir/job.exit"; then rm -f "$dir/job.exit.tmp"; fi
+  if ! printf '%s %s\n' "$code" "$id" >"$dir/job.exit.tmp" || ! mv -f "$dir/job.exit.tmp" "$dir/job.exit"; then rm -f "$dir/job.exit.tmp"; fi
 }
 
-# none | running | done | interrupted. A job.json that is not JSON, and a finished job older than keep_seconds, are none.
+# Sets state (none | running | done | interrupted) and, for done, exit_code. A job.json that is not JSON, and a finished job older
+# than keep_seconds, are none. job.exit says "CODE JOB-ID": it counts only for the job.json it belongs to, so a new job is never
+# paired with the exit status of an old one. The exit file is read again after the liveness check: a job that ends between the
+# two reads is done, not interrupted.
+read_exit() { # sets exit_code when job.exit is there and belongs to the job id $1
+  local text
+  exit_code=
+  { text=$(<"$dir/job.exit"); } 2>/dev/null || return 1
+  [[ ${text#* } == "$1" && ${text%% *} =~ ^[0-9]+$ ]] || return 1
+  exit_code=${text%% *}
+}
 job_state() {
-  [[ -e $dir/job.json ]] || { echo none; return; }
-  jq -e 'type == "object"' "$dir/job.json" >/dev/null 2>&1 || { echo none; return; }
-  if [[ -e $dir/job.exit ]]; then
-    if (($(date +%s) - $(stat -c %Y "$dir/job.exit" 2>/dev/null || echo 0) > keep_seconds)); then echo none; else echo "done"; fi
-  elif job_alive; then echo running
-  else echo interrupted
+  local id
+  state=none exit_code=
+  [[ -e $dir/job.json ]] || return 0
+  id=$(jq -er 'if type == "object" then .id else empty end' "$dir/job.json" 2>/dev/null) || return 0
+  if read_exit "$id"; then
+    state="done"
+  else
+    [[ ${OMALOOK_TEST_POLL_DELAY:-} =~ ^[0-9.]+$ ]] && sleep "$OMALOOK_TEST_POLL_DELAY"   # tests only: a pause between the two checks
+    if job_alive; then state=running
+    elif read_exit "$id"; then state="done"
+    else state=interrupted
+    fi
   fi
+  if [[ $state == "done" ]] && (($(date +%s) - $(stat -c %Y "$dir/job.exit" 2>/dev/null || date +%s) > keep_seconds)); then state=none; fi
 }
 
 poll() {
   dir_ours || { echo '{"state":"none"}'; return; }
-  local state job code age
-  state=$(job_state)
+  local job age state exit_code
+  job_state
   job=$(jq -c . "$dir/job.json" 2>/dev/null) || job=null
   case $state in
     running) jq -nc --argjson job "$job" '{state: "running", job: $job}' ;;
     done)
-      # another panel may have cleaned the job between the state and now: then there is nothing to report
-      code=$(tr -dc '0-9' <"$dir/job.exit" 2>/dev/null)
-      [[ -n $code && -n $job && $job != null ]] || { echo '{"state":"none"}'; return; }
+      # another panel may have cleaned the job since: then there is nothing to report
+      [[ -n $job && $job != null ]] || { echo '{"state":"none"}'; return; }
       age=$(($(date +%s) - $(stat -c %Y "$dir/job.exit" 2>/dev/null || date +%s)))
-      jq -nc --argjson job "$job" --argjson code "$code" --argjson age "$age" --argjson log "$(log_tail)" '{state: "done", job: $job, code: $code, age: $age, log: $log}' ;;
+      jq -nc --argjson job "$job" --argjson code "$exit_code" --argjson age "$age" --argjson log "$(log_tail)" '{state: "done", job: $job, code: $code, age: $age, log: $log}' ;;
     interrupted) jq -nc --argjson job "$job" --argjson log "$(log_tail)" '{state: "interrupted", job: $job, log: $log}' ;;
     *)
       echo '{"state":"none"}'
@@ -162,7 +179,9 @@ poll() {
 clean() {
   dir_ours || return 0
   lock || return 0
-  if [[ $(job_state) != running ]]; then forget; fi
+  local state exit_code
+  job_state
+  if [[ $state != running ]]; then forget; fi
 }
 
 case ${1:-} in

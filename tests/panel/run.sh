@@ -65,11 +65,20 @@ seed_job() {
   jq -nc --argjson t "$(date +%s)" '{id: "seed", kind: "extraOff", arg: "floating", label: "omalook extras off floating", argv: ["omalook", "extras", "off", "floating"], startedAt: $t, pid: 2147483646}' >"$jd/job.json"
   case $2 in
     interrupted) printf 'partial output\n' >"$jd/job.log" ;;
-    *) printf 'stub omalook: extras off floating\nfinished while the panel was gone\n' >"$jd/job.log"; echo 0 >"$jd/job.exit" ;;
+    *) printf 'stub omalook: extras off floating\nfinished while the panel was gone\n' >"$jd/job.log"; echo "0 seed" >"$jd/job.exit" ;;
   esac
   # a result that is not fresh: any panel may clean it (the one that launched it would have reported it by now)
   case $2 in old) touch -d '11 minutes ago' "$jd/job.exit" ;; finished) touch -d '1 minute ago' "$jd/job.exit" ;; esac
 }
+
+# a job that ends between poll's two checks (exit status, then is the wrapper alive) is done, never interrupted
+wd start test late -- bash -c 'sleep 0.4; echo late'
+[[ $(OMALOOK_TEST_POLL_DELAY=1.5 wd poll | jq -r '.state + " " + (.code | tostring)') == "done 0" ]] || fail "run-detached: a job that ended during poll was not read as done"
+wd clean
+# the two refusals of start say which one it was
+wd start test a -- sleep 1 && { wd start test b -- true 2>&1 | grep -q 'job is running already' || fail "run-detached: the refusal of a running job has another message"; }
+for _ in $(seq 30); do [[ $(wd poll | jq -r .state) == running ]] || break; sleep 0.1; done
+wd clean
 
 # a job.json that is not JSON is no job, and does not stop the next one
 printf '{"id": ' >"$wrun/omalook-panel/job.json"
