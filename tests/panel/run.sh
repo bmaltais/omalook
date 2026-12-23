@@ -113,6 +113,8 @@ done
 wait
 cat "$scratch/wrap/"race-?.out | grep -q FAIL && { cat "$scratch/wrap/"race-?.out; failed=1; }
 
+fix=$scratch/fixtures
+mkdir -p "$fix"
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
   local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
@@ -128,6 +130,9 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   cp "$fixpath" "$state/status.json"
   cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
   cp "$here/fixtures/$avail_file" "$state/available.json"
+  # the Themes lists' pictures: a real preview for the first dressed theme and for zen, a path that is not a file for the second, and no palette for the third
+  jq --arg p "$fix/preview.png" --arg m "$fix/missing.png" 'to_entries | map(.value + (if .key == 0 then {preview: $p} elif .key == 1 then {preview: $m} else {palette: null} end)) ' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json"
+  jq --arg p "$fix/preview.png" 'map(if .name == "zen" then .preview = $p else . end)' "$state/available.json" >"$state/available.new" && mv "$state/available.new" "$state/available.json"
   [[ -z $code ]] || echo "$code" >"$state/exit"
   [[ $name != slow ]] || echo 2 >"$state/slow"
   [[ $name != busy ]] || echo 2 >"$state/hold"
@@ -159,8 +164,6 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
 }
 
 # the looks beyond Windows and macOS: invented ones (fixtures/scale.looks.json), 1, 4 and 9 of them, one with a screenshot made here
-fix=$scratch/fixtures
-mkdir -p "$fix"
 python3 -I - "$fix/preview.png" <<'PY'
 import struct, sys, zlib
 w, h = 320, 200

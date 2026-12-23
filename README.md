@@ -214,7 +214,9 @@ Below the Look section the panel still has its earlier sections, as they were, u
 - **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
 - **Themes** (only for a look that dresses themes). A hint says that themes installed from the Omarchy marketplace
   (`omarchy theme install`, the Super+Space menu) arrive undressed, and that the `redress` extra dresses them automatically (the
-  raw theme shows for a moment first).
+  raw theme shows for a moment first). Every theme in both lists has a small picture (`ThemeThumb`): its `preview` image,
+  cropped to fill, when omalook gave a path that loads; else a tile painted from its `palette` (background, the accent as a
+  larger dot, the six colours as dots); else a plain tile. The palette tile also stays under a picture that fails to load.
   - *Not dressed yet*: the themes you installed that are not dressed, each with *Dress* (`omalook dress NAME`); one that
     cannot be dressed says why, in red, and its button is off. *Dress all* (`omalook dress --all`) appears when two or more
     can be dressed.

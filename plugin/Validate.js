@@ -18,6 +18,20 @@ function previewPath(text) {
   return text
 }
 
+// A theme's palette as `omalook dress --list|--available --json` gives it: { background, surface, foreground, accent, colors } with
+// every colour checked by hexColor, or null when there is no palette, or no usable background. A colour that is not one becomes
+// the background's, and colors keeps its valid entries (at most six), so a wrong answer cannot become a binding error.
+function palette(value) {
+  if (!value || typeof value !== "object") return null
+  var background = hexColor(value.background)
+  if (background === "" || typeof value.background !== "string") return null
+  var pick = function(c) { var h = typeof c === "string" ? hexColor(c) : ""; return h === "" ? background : h }
+  // (a list that came through a model's record is array-like, and Array.isArray says no to it)
+  var list = value.colors && typeof value.colors.length === "number" ? Array.prototype.slice.call(value.colors, 0, 6) : []
+  var colors = list.filter(function(c) { return typeof c === "string" && hexColor(c) !== "" }).map(function(c) { return hexColor(c) })
+  return { background: background, surface: pick(value.surface), foreground: pick(value.foreground), accent: pick(value.accent), colors: colors }
+}
+
 // A word of the CLI's own vocabulary: a look or an extra (omalook.json allows letters, digits, dots, dashes, underscores).
 function word(text) {
   var t = String(text)

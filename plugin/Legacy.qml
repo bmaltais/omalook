@@ -20,6 +20,10 @@ Item {
   readonly property color warn: Commons.Color.urgent
   readonly property bool busy: model.busy
 
+  // the rows of the two theme lists (the tests read each row's thumb)
+  readonly property alias undressedRows: undressedRepeater
+  readonly property alias dressedRows: dressedRepeater
+
   property string confirmRemove: ""
   property string pickedTheme: ""
 
@@ -37,6 +41,8 @@ Item {
     }
   }
   Component.onCompleted: model.installableChanged()
+
+  readonly property real thumbGap: Style.space(10)
 
   // ---- small parts
   component Note: Text {
@@ -136,6 +142,7 @@ Item {
         spacing: Style.space(6)
         SubTitle { text: strings.t("themes.undressedTitle") }
         Repeater {
+          id: undressedRepeater
           model: root.model.canDress ? root.model.undressed : []
           delegate: UndressedRow {
             required property var modelData
@@ -165,6 +172,7 @@ Item {
         Note { visible: root.model.dressed.length === 0; text: strings.t("themes.empty") }
       }
       Repeater {
+        id: dressedRepeater
         model: root.model.canDress ? root.model.dressed : []
         delegate: ThemeRow {
           required property var modelData
@@ -336,114 +344,142 @@ Item {
       }
     }
 
-  // One theme that is installed and not dressed: its name and mode, the button, or why it cannot be dressed.
-  component UndressedRow: Column {
+  // One theme that is installed and not dressed: its picture, its name and mode, the button, or why it cannot be dressed.
+  component UndressedRow: Item {
     id: undressedRow
     property var record: ({})
     readonly property bool blocked: record.canDress === false
-    spacing: Style.space(2)
+    readonly property alias thumb: thumbnail
+    implicitHeight: Math.max(thumbnail.height, body.height)
 
-    Item {
-      width: parent.width
-      height: Math.max(label.implicitHeight, dressNow.implicitHeight)
-      Text {
-        id: label
-        anchors.left: parent.left
-        anchors.right: dressNow.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-        text: undressedRow.record.name + (undressedRow.record.mode ? " · " + undressedRow.record.mode : "")
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        font.bold: true
-      }
-      ActionButton {
-        id: dressNow
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        text: strings.t("themes.dress")
-        enabled: !root.busy && !undressedRow.blocked
-        onClicked: root.model.dressTheme(undressedRow.record.name)
-      }
+    ThemeThumb {
+      id: thumbnail
+      preview: undressedRow.record.preview
+      colourSet: undressedRow.record.palette
     }
-    Note {
-      visible: undressedRow.blocked
-      text: undressedRow.record.reason ? String(undressedRow.record.reason) : strings.t("themes.cannotDress")
-      color: root.warn
-      maximumLineCount: 3
-      elide: Text.ElideRight
+    Column {
+      id: body
+      x: thumbnail.width + root.thumbGap
+      width: parent.width - x
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+
+      Item {
+        width: parent.width
+        height: Math.max(label.implicitHeight, dressNow.implicitHeight)
+        Text {
+          id: label
+          anchors.left: parent.left
+          anchors.right: dressNow.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          elide: Text.ElideRight
+          text: undressedRow.record.name + (undressedRow.record.mode ? " · " + undressedRow.record.mode : "")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.bold: true
+        }
+        ActionButton {
+          id: dressNow
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: strings.t("themes.dress")
+          enabled: !root.busy && !undressedRow.blocked
+          onClicked: root.model.dressTheme(undressedRow.record.name)
+        }
+      }
+      Note {
+        visible: undressedRow.blocked
+        text: undressedRow.record.reason ? String(undressedRow.record.reason) : strings.t("themes.cannotDress")
+        color: root.warn
+        maximumLineCount: 3
+        elide: Text.ElideRight
+      }
     }
   }
 
   // One dressed theme: what it is made from, what is wrong with it, and what can be done.
-  component ThemeRow: Column {
+  component ThemeRow: Item {
     id: themeRow
     property var record: ({})
     readonly property bool removing: root.confirmRemove === record.name
-    spacing: Style.space(3)
+    readonly property alias thumb: thumbnail
+    implicitHeight: Math.max(thumbnail.height, body.height)
 
-    Row {
-      spacing: Style.space(8)
-      Text {
-        textFormat: Text.PlainText
-        text: themeRow.record.name
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        font.bold: true
-      }
-      Text {
-        visible: themeRow.record.active === true
-        textFormat: Text.PlainText
-        text: strings.t("themes.active")
-        color: Commons.Color.accent
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-      }
+    ThemeThumb {
+      id: thumbnail
+      preview: themeRow.record.preview
+      colourSet: themeRow.record.palette
     }
-    Note {
-      text: (themeRow.record.source ? strings.t("themes.from").arg(themeRow.record.source) : strings.t("themes.fromUnknown"))
-        + (themeRow.record.mode ? " · " + themeRow.record.mode : "")
-    }
-    Note { visible: themeRow.record.sourceUpdated === true; text: strings.t("themes.warnUpdated"); color: root.warn }
-    Note { visible: themeRow.record.sourceInstalled === false; text: strings.t("themes.warnGone"); color: root.warn }
-    Note {
-      visible: themeRow.record.brokenLinks > 0
-      text: strings.tn("themes.warnLinks", themeRow.record.brokenLinks).arg(Commons.I18n.formatNumber(themeRow.record.brokenLinks))
-      color: root.warn
-    }
-    Note { visible: themeRow.record.modulesStale === true; text: strings.t("themes.warnStale"); color: root.warn }
-    Row {
-      spacing: Style.space(6)
-      visible: !themeRow.removing
-      ActionButton {
-        text: strings.t("themes.use")
-        enabled: !root.busy && themeRow.record.active !== true
-        onClicked: root.model.useTheme(themeRow.record.name)
+    Column {
+      id: body
+      x: thumbnail.width + root.thumbGap
+      width: parent.width - x
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(3)
+
+      Row {
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: themeRow.record.name
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.bold: true
+        }
+        Text {
+          visible: themeRow.record.active === true
+          textFormat: Text.PlainText
+          text: strings.t("themes.active")
+          color: Commons.Color.accent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
       }
-      ActionButton {
-        text: strings.t("themes.redress")
-        enabled: !root.busy && themeRow.record.sourceInstalled === true
-        onClicked: root.model.redress(themeRow.record)
+      Note {
+        text: (themeRow.record.source ? strings.t("themes.from").arg(themeRow.record.source) : strings.t("themes.fromUnknown"))
+          + (themeRow.record.mode ? " · " + themeRow.record.mode : "")
       }
-      ActionButton {
-        text: strings.t("themes.remove")
-        enabled: !root.busy && themeRow.record.active !== true
-        onClicked: root.confirmRemove = themeRow.record.name
+      Note { visible: themeRow.record.sourceUpdated === true; text: strings.t("themes.warnUpdated"); color: root.warn }
+      Note { visible: themeRow.record.sourceInstalled === false; text: strings.t("themes.warnGone"); color: root.warn }
+      Note {
+        visible: themeRow.record.brokenLinks > 0
+        text: strings.tn("themes.warnLinks", themeRow.record.brokenLinks).arg(Commons.I18n.formatNumber(themeRow.record.brokenLinks))
+        color: root.warn
       }
-    }
-    Row {
-      spacing: Style.space(6)
-      visible: themeRow.removing
-      ActionButton {
-        text: strings.t("themes.removeYes")
-        enabled: !root.busy
-        onClicked: root.model.removeTheme(themeRow.record.name)
+      Note { visible: themeRow.record.modulesStale === true; text: strings.t("themes.warnStale"); color: root.warn }
+      Row {
+        spacing: Style.space(6)
+        visible: !themeRow.removing
+        ActionButton {
+          text: strings.t("themes.use")
+          enabled: !root.busy && themeRow.record.active !== true
+          onClicked: root.model.useTheme(themeRow.record.name)
+        }
+        ActionButton {
+          text: strings.t("themes.redress")
+          enabled: !root.busy && themeRow.record.sourceInstalled === true
+          onClicked: root.model.redress(themeRow.record)
+        }
+        ActionButton {
+          text: strings.t("themes.remove")
+          enabled: !root.busy && themeRow.record.active !== true
+          onClicked: root.confirmRemove = themeRow.record.name
+        }
       }
-      ActionButton { text: strings.t("look.cancel"); onClicked: root.confirmRemove = "" }
+      Row {
+        spacing: Style.space(6)
+        visible: themeRow.removing
+        ActionButton {
+          text: strings.t("themes.removeYes")
+          enabled: !root.busy
+          onClicked: root.model.removeTheme(themeRow.record.name)
+        }
+        ActionButton { text: strings.t("look.cancel"); onClicked: root.confirmRemove = "" }
+      }
     }
   }
 }
