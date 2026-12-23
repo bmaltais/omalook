@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "3b5242338bc3387919fec61c8bfb84a4a014dd8b"
+    "commit": "c00685cb8682e27a656a40f1574b32753bc9059f"
   },
   "install": [
     "./install.sh",
@@ -48,6 +48,13 @@
         "default": true,
         "label": "Dock instead of taskbar",
         "summary": "Turns StartBar off and uses a dock at the bottom, as macOS does."
+      },
+      {
+        "name": "menubar",
+        "description": "the bar as a macOS menu bar: frosted-glass background, on top, clock like Tue 23 Dec 14:05 (when it has a format of its own); put back on off",
+        "default": true,
+        "label": "Menu bar",
+        "summary": "Makes the top bar a slim frosted menu bar, and a clock like Tue 23 Dec 14:05 when the clock has a format of its own."
       }
     ]
   }
