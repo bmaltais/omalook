@@ -43,6 +43,8 @@ M='' L_name='' L_kind='' L_git='' L_commit='' L_path=''
 die() { echo "omalook: $*" >&2; exit 1; }
 say() { echo "omalook: $*"; }
 warn() { echo "omalook: $*" >&2; }
+unknown_look() { die "unknown look '$1'. Known looks: $(all_looks | paste -sd ' ')${2:+, $2}"; }
+foreign_die() { die "$(foreign_theme) exists and is not a $1 theme; not touching it. Move or rename it, then run this again."; }
 
 help_text() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//'; }
 usage() {
@@ -54,7 +56,7 @@ command -v jq >/dev/null || die "jq is needed."
 command -v git >/dev/null || die "git is needed."
 
 # ---------------------------------------------------------------- the manifest
-# One jq program: every problem of a manifest (or of a registry entry, which is a manifest plus its source), one per line.
+# Every problem of a manifest (or of a registry entry: a manifest plus its source), one per line.
 manifest_problems='
   def okname: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$");
   def okcmd: type == "array" and length > 0 and all(.[]; type == "string")
@@ -62,41 +64,48 @@ manifest_problems='
   def okpreview: test("^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$") and (split("/") | all(. != "." and . != ".."))
     and test("\\.(png|jpg|webp)$"; "i");
   [
-    (if .schemaVersion != 1 then "schemaVersion must be 1" else empty end),
-    (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not) then "name must be lowercase letters, digits and dashes"
+    (select(.schemaVersion != 1) | "schemaVersion must be 1"),
+    (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not)
+     then "name must be lowercase letters, digits and dashes"
      elif .name == "stock" then "the name stock is reserved" else empty end),
-    (if (.title | type) != "string" then "title must be text" else empty end),
-    (if (has("label") and (.label | type) != "string") or (has("tagline") and (.tagline | type) != "string") then "label and tagline must be text" else empty end),
-    (if (.marker | type) != "string" or (.marker | test("^\\.[A-Za-z0-9._-]+$") | not) then "marker must be a file name like .omadows" else empty end),
-    (if (.themes | type) != "object" or ((.themes | keys) - ["dark", "light"] | length) > 0 or (.themes | length) == 0
-       or ((.themes | to_entries) | any(.value | okname | not)) then "themes must be an object with dark and/or light theme names" else empty end),
-    (if (.install | okcmd) | not then "install must be a command like [\"./install.sh\", \"--files-only\"]" else empty end),
-    (if (.uninstall | okcmd) | not then "uninstall must be a command like [\"./uninstall.sh\"]" else empty end),
-    (if .previousState != "extras" then "previousState must be \"extras\" (each extra records and restores its own earlier values)" else empty end),
-    (if (.extras.command | okcmd) | not then "extras.command must be a command like [\"./extras\"]" else empty end),
-    (if (.extras.available | type) != "array"
-        or (.extras.available | any((.name | okname | not) or (.description | type) != "string" or (.default | type) != "boolean"
-                                    or (has("label") and (.label | type) != "string") or (has("summary") and (.summary | type) != "string")))
-        or ((.extras.available | map(.name) | unique | length) != (.extras.available | length))
-     then "extras.available must be a list of {name, description, default, label?, summary?} with unique names (label and summary are text)" else empty end),
+    (select((.title | type) != "string") | "title must be text"),
+    (select((has("label") and (.label | type) != "string") or (has("tagline") and (.tagline | type) != "string"))
+     | "label and tagline must be text"),
+    (select((.marker | type) != "string" or (.marker | test("^\\.[A-Za-z0-9._-]+$") | not))
+     | "marker must be a file name like .omadows"),
+    (select((.themes | type) != "object" or ((.themes | keys) - ["dark", "light"] | length) > 0 or (.themes | length) == 0
+            or ((.themes | to_entries) | any(.value | okname | not)))
+     | "themes must be an object with dark and/or light theme names"),
+    (select((.install | okcmd) | not) | "install must be a command like [\"./install.sh\", \"--files-only\"]"),
+    (select((.uninstall | okcmd) | not) | "uninstall must be a command like [\"./uninstall.sh\"]"),
+    (select(.previousState != "extras")
+     | "previousState must be \"extras\" (each extra records and restores its own earlier values)"),
+    (select((.extras.command | okcmd) | not) | "extras.command must be a command like [\"./extras\"]"),
+    (select((.extras.available | type) != "array"
+            or (.extras.available | any((.name | okname | not) or (.description | type) != "string"
+                                        or (.default | type) != "boolean"
+                                        or (has("label") and (.label | type) != "string")
+                                        or (has("summary") and (.summary | type) != "string")))
+            or ((.extras.available | map(.name) | unique | length) != (.extras.available | length)))
+     | "extras.available must be a list of {name, description, default, label?, summary?} with unique names (label and summary are text)"),
     (if has("dress") | not then empty
      elif (.dress | type) != "object" then "dress must be an object like {\"command\": [\"./dress\"]}"
      elif (.dress.command | okcmd) | not then "dress.command must be a command like [\"./dress\"]"
-     elif (.dress | has("accentCommand")) and ((.dress.accentCommand | okcmd) | not) then "dress.accentCommand must be a command like [\"./accent\"]"
+     elif (.dress | has("accentCommand")) and ((.dress.accentCommand | okcmd) | not)
+       then "dress.accentCommand must be a command like [\"./accent\"]"
      elif ((.dress | keys) - ["command", "accentCommand"] | length) > 0 then "dress takes only command and accentCommand"
      else empty end),
-    (if has("layout") and (.layout | type) != "string" then "layout must be text (taskbar-bottom, menubar-dock or tiled)" else empty end),
-    (if has("preview") and ((.preview | type) != "string" or (.preview | okpreview | not))
-     then "preview must be a path inside the look folder to a png, jpg or webp (no leading /, no .. and no . part)" else empty end),
-    (if (.source.git // "x" | type) != "string" then "source.git must be text" else empty end)
+    (select(has("layout") and (.layout | type) != "string")
+     | "layout must be text (taskbar-bottom, menubar-dock or tiled)"),
+    (select(has("preview") and ((.preview | type) != "string" or (.preview | okpreview | not)))
+     | "preview must be a path inside the look folder to a png, jpg or webp (no leading /, no .. and no . part)"),
+    (select((.source.git // "x" | type) != "string") | "source.git must be text")
   ] | .[]'
 
 # What is worth saying about a manifest that is valid: one line each. `validate` and `add` say it, not every command.
 manifest_warnings='
-  [
-    (if (.layout | type) == "string" and ((.layout | IN("taskbar-bottom", "menubar-dock", "tiled")) | not)
-     then "layout \"\(.layout)\" is not one omalook knows (taskbar-bottom, menubar-dock, tiled): the panel draws a plain card for it" else empty end)
-  ] | .[]'
+  select((.layout | type) == "string" and ((.layout | IN("taskbar-bottom", "menubar-dock", "tiled")) | not))
+  | "layout \"\(.layout)\" is not one omalook knows (taskbar-bottom, menubar-dock, tiled): the panel draws a plain card for it"'
 
 validate_json() { # validate_json FILE WHAT: exit 1 with every problem
   local problems
@@ -108,15 +117,14 @@ validate_json() { # validate_json FILE WHAT: exit 1 with every problem
   exit 1
 }
 
-# manifest_warn FILE: says, on stderr, what is worth saying about a manifest that is valid
 manifest_warn() {
   local line
   while IFS= read -r line; do warn "warning: $line"; done < <(jq -r "$manifest_warnings" "$1")
 }
 
 # ---------------------------------------------------------------- the registry
-# Built-in entries ship with omalook (looks/NAME.json); `omalook add` writes the owner's own, which win.
-# A git entry is the manifest plus source {git, commit}; a path entry is only source {path} and reads the manifest live.
+# Built-in entries (looks/NAME.json) and the owner's own (`omalook add`, which win): a git entry is a manifest plus
+# source {git, commit}; a path entry is only source {path} and reads its manifest live.
 entry_file() { # entry_file NAME: the file, or fail
   if [[ -f $registry/$1.json ]]; then echo "$registry/$1.json"
   elif [[ -f $builtin_dir/$1.json ]]; then echo "$builtin_dir/$1.json"
@@ -128,7 +136,6 @@ all_looks() {
     [[ -f $f ]] && basename "$f" .json
   done | sort -u
 }
-known_looks() { all_looks | tr '\n' ' ' | sed 's/ $//'; }
 
 # load_look NAME: sets M (the manifest as one line of JSON), L_name, L_kind (git|path), L_git, L_commit, L_path.
 load_look() {
@@ -208,24 +215,22 @@ active_theme() { cat "$omarchy_state/theme.name" 2>/dev/null || true; }
 
 # installed | missing | foreign (a theme folder of the look's name that is not the look's)
 install_state() {
-  local t result=installed
+  local t marker result=installed
+  marker=$(m .marker)
   while read -r t; do
-    if [[ -e $themes_dir/$t ]]; then
-      [[ -f $themes_dir/$t/$(m .marker) ]] || { echo foreign; return; }
-    else
-      result=missing
-    fi
+    [[ -e $themes_dir/$t ]] || { result=missing; continue; }
+    [[ -f $themes_dir/$t/$marker ]] || { echo foreign; return; }
   done < <(m '.themes[]')
   echo "$result"
 }
 foreign_theme() {
-  local t
+  local t marker
+  marker=$(m .marker)
   while read -r t; do
-    if [[ -e $themes_dir/$t && ! -f $themes_dir/$t/$(m .marker) ]]; then echo "$themes_dir/$t"; return; fi
+    if [[ -e $themes_dir/$t && ! -f $themes_dir/$t/$marker ]]; then echo "$themes_dir/$t"; return; fi
   done < <(m '.themes[]')
 }
 
-# run_in_look NAME-OF-JQ-COMMAND ARGS...: the look's own script, from its folder
 run_cmd() { # run_cmd JQ-PATH ARG...: JQ-PATH is install, uninstall, extras.command, dress.command or dress.accentCommand
   local -a cmd
   mapfile -t cmd < <(jq -r "$1[]" <<<"$M")
@@ -233,25 +238,21 @@ run_cmd() { # run_cmd JQ-PATH ARG...: JQ-PATH is install, uninstall, extras.comm
   (cd "$L_path" && "${cmd[@]}" "$@")
 }
 
-# extras_status: lines "NAME off", "NAME on" (on, and the look holds no record: somebody else turned it on) or
-# "NAME on ours" (on, and the look holds a record of the earlier value: it, or an installer of it, turned it on).
-# A look that never says "ours" (an older one) has every extra that is on counted as the owner's.
+# Lines "NAME off", "NAME on" (somebody else turned it on) or "NAME on ours" (the look holds a record of the earlier
+# value). A look that never says "ours" has every extra that is on counted as the owner's.
 extras_status() {
   run_cmd .extras.command status 2>/dev/null || true
 }
 
-# The look's source folder is there. A git look that is installed (by hand, before omalook) but was never fetched is
-# fetched now at its pin, the same fetch that switching to it would do; failing that, it is not consulted.
+# The look's source folder is there; an installed git look never fetched (installed by hand) is fetched at its pin now.
 source_ready() { [[ -d $L_path ]] && return 0; [[ $(install_state) == installed ]] && ensure_source && [[ -d $L_path ]]; }
 
-# A dressed theme is a user theme folder (windows-<theme>) that omalook's looks write: it holds the look's marker and a
-# `.dressed` JSON file {look, source, mode, ...}. dressed_field THEME FIELD prints a field of its `.dressed`, nothing when
-# there is no (valid) file.
+# A dressed theme is a user theme folder (windows-<theme>) with the look's marker and a `.dressed` JSON file
+# {look, source, mode, ...}. dressed_field THEME FIELD prints one of its fields, nothing without a valid file.
 dressed_field() { jq -r --arg f "$2" '.[$f] // empty | strings' "$themes_dir/$1/.dressed" 2>/dev/null || true; }
 
-# The look a theme belongs to: its name, or nothing. A look owns the theme names in its manifest, and every dressed theme
-# whose `.dressed` names the look and whose folder carries the look's marker (a folder of another look's `.dressed`, or
-# without the marker, is not claimed).
+# The look a theme belongs to, or nothing: it is in the look's manifest, or a dressed theme whose `.dressed` names the look
+# and whose folder carries the look's marker.
 look_of_theme() ( # look_of_theme THEME
   local l
   [[ -n $1 ]] || exit 0
@@ -263,8 +264,7 @@ look_of_theme() ( # look_of_theme THEME
   done < <(all_looks)
 )
 
-# The theme a dressed theme was made from (its `.dressed` source), when THEME is a dressed theme of some look and that
-# source theme still exists; nothing otherwise.
+# The theme a dressed theme was made from, when that theme still exists; nothing otherwise.
 dressed_source() { # dressed_source THEME
   local src
   [[ -n $(look_of_theme "$1") ]] || return 0
@@ -290,10 +290,9 @@ omarchy_default_theme() {
   OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} "$cmd" 2>/dev/null | head -1 | tr 'A-Z ' 'a-z-' || true
 }
 
-# Sets orig_theme and orig_why: the owner's own theme, not a look's. The active one when it belongs to no look; when it
-# belongs to a look (omadows is active because the owner installed it earlier), the theme that look recorded, and so on
-# along the looks (omadows -> glassy -> retro-82) until a theme that is no look's. A loop, or a look with no record, ends
-# in Omarchy's default theme.
+# Sets orig_theme and orig_why: the owner's own theme, not a look's. When the active theme is a look's (omadows was
+# installed before omalook), follow each look's recorded theme (omadows -> glassy -> retro-82) until one is no look's;
+# a loop, or a look that records nothing, ends in Omarchy's default theme.
 orig_theme='' orig_why=''
 resolve_original() {
   local t owner nxt seen trail
@@ -337,13 +336,11 @@ state_update() { # state_update JQ-ARGS...: replaces the file atomically
 }
 
 # ---------------------------------------------------------------- your tweaks, per look
-# The StartBar keys that a look's extras set (`extras keys`, a JSON object {KEY: sample value}) are what omalook remembers per
-# look: when a look is left, the current values of those keys (present or absent, and the value) are saved to
-# $memory_dir/LOOK.json; when a look is entered, its saved values go over what the look's extras just set. Stock is a look
-# that sets no keys: it is "everything any look sets". Every other key of StartBar's entry (pins, icon size) is global.
+# What omalook remembers per look is the StartBar keys its extras set (`extras keys`): saved when the look is left,
+# put back over what the extras set when it is entered. Stock is "every key any look sets". The rest of StartBar's
+# entry (pins, icon size) is global.
 
-# keys_of LOOK [NAME...]: the keys the look's extras (all, or only NAME...) set on this machine; {} when it cannot say
-# (not installed, an older look with no `keys`).
+# keys_of LOOK [NAME...]: the keys the look's extras (or only NAME...) set here; {} when it cannot say.
 keys_of() (
   local out
   # at its pin first: a look fetched before its extras said `keys` would not tell, and would leave with the old code
@@ -353,8 +350,8 @@ keys_of() (
   jq -c 'if type == "object" then . else {} end' <<<"${out:-null}" 2>/dev/null || echo '{}'
 )
 
-# effective_keys LOOK [NAME...]: the keys of every look together, minus the ones LOOK could set but whose extras are not on
-# (NAME... are the extras of LOOK that are). Stock sets none, so it gets them all. The values are samples, for their types.
+# effective_keys LOOK [NAME...]: the keys of every look, minus those LOOK could set but whose extras are not on
+# (NAME... are). Stock gets them all. The values are samples, for their types.
 effective_keys() (
   local look=$1 all='{}' l own_all='{}' own_on='{}'
   shift
@@ -368,8 +365,14 @@ effective_keys() (
 
 # The extras of a look that omalook turned on, one per line.
 managed_names() { state_get --arg l "$1" '.managed[$l] // [] | .[]'; }
+is_managed() { state_json | jq -e --arg l "$1" --arg n "$2" '.managed[$l] // [] | index($n)' >/dev/null; }
+managed_add() { state_update --arg l "$1" --arg n "$2" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'; }
+managed_remove() { # managed_remove LOOK NAME...
+  state_update --arg l "$1" --argjson o "$(jq -nc '$ARGS.positional' --args "${@:2}")" \
+    '.managed[$l] = ((.managed[$l] // []) - $o) | if (.managed[$l] | length) == 0 then del(.managed[$l]) else . end'
+}
 
-# shell_entry: StartBar's entry of shell.json as JSON; nothing (and a failure) when there is none to read.
+# shell_entry: StartBar's entry of shell.json as JSON; fails when there is none.
 shell_entry() {
   [[ -f $shell_json ]] || return 1
   jq -ce --arg id "$startbar_id" '(.plugins // []) | if type == "array" then map(select(type == "object" and .id == $id)) | .[0] // empty else empty end' "$shell_json" 2>/dev/null
@@ -398,13 +401,15 @@ memory_write() {
   if jq -c . <<<"$2" >"$tmp"; then mv "$tmp" "$memory_dir/$1.json"; else rm -f "$tmp"; warn "could not save what is remembered for $1."; return 1; fi
 }
 
-# memory_load LOOK: its snapshot as JSON, {} when there is none or it cannot be used (said). Only entries shaped
-# {present, value} are kept.
+# A snapshot keeps only entries shaped {present, value}.
+snapshot_entries='with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))'
+
+# memory_load LOOK: its snapshot as JSON, {} when there is none or it cannot be used (said).
 memory_load() {
   local f=$memory_dir/$1.json
   [[ -f $f ]] || { echo '{}'; return 0; }
   if jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
-    jq -c 'with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))' "$f"
+    jq -c "$snapshot_entries" "$f"
   else
     warn "what is remembered for $1 ($f) cannot be read; ignoring it."
     echo '{}'
@@ -414,9 +419,8 @@ memory_load() {
 # describe_memory JSON: KEY=VALUE, comma separated (a removed key reads "unset")
 describe_memory() { jq -r 'to_entries | map("\(.key)=\(.value | if .present then (.value | if type == "string" then . else tojson end) else "unset" end)") | join(", ")' <<<"$1"; }
 
-# memory_save SLOT LOOK NAME...: before LOOK is left (SLOT is the file, LOOK's own name or the baseline). Its keys (those its
-# extras NAME... set; stock: all) are saved with their present values. Nothing to save (no such keys, no StartBar entry)
-# leaves what was saved before alone.
+# memory_save SLOT LOOK NAME...: before LOOK is left, save the keys its extras NAME... set (stock: all) to SLOT (LOOK or
+# the baseline). With no such keys or no StartBar entry, what was saved stays.
 memory_merge=0   # 1: the new values go over what was saved, which keeps the keys of extras that are off meanwhile (`extras`)
 memory_save() {
   local slot=$1 look=$2 eff snap
@@ -429,16 +433,14 @@ memory_save() {
   memory_write "$slot" "$snap"
 }
 
-# The baseline: StartBar's keys as they are the first time a look has been left, which is as the look before it found
-# them (its own extras put the earlier values back). A look that sets no keys (macOS, stock) that has no snapshot of its own
-# starts from it, so that a tweak made in another look never shows up in a look visited for the first time.
+# The baseline: StartBar's keys as the first look left found them. A look that sets no keys and has no snapshot starts
+# from it, so a tweak made in another look never shows up in one visited for the first time.
 memory_baseline() {
   [[ -f $memory_dir/$baseline.json ]] || memory_save "$baseline" stock
 }
 
-# memory_apply LOOK NAME...: after LOOK is entered. Its saved values go over StartBar's entry, for the keys its extras NAME...
-# set now (stock: all) and of the type those keys have; the rest of the snapshot, and any key StartBar's entry lacks the
-# support for, is ignored.
+# memory_apply LOOK NAME...: after LOOK is entered, its saved values go over StartBar's entry for the keys its extras
+# NAME... set now (stock: all) and of the type those keys have; the rest is ignored.
 memory_apply() {
   local look=$1 snap eff todo changed
   shift
@@ -455,8 +457,7 @@ memory_apply() {
   [[ $changed == '{}' ]] || say "$look: your tweaks are back: $(describe_memory "$changed")"
 }
 
-# The memory file of omadows before omalook took over (omadows 52725eb): its tweaks are the windows snapshot, once; an older
-# file than a windows snapshot omalook already has is dropped. One-time migration, to remove when nobody has the file.
+# omadows' own memory file (omadows 52725eb) becomes the windows snapshot once. One-time migration: remove when nobody has it.
 memory_import_legacy() {
   local snap
   [[ -f $legacy_memory ]] || return 0
@@ -464,7 +465,7 @@ memory_import_legacy() {
     rm -f "$legacy_memory"
     say "dropped $legacy_memory: omalook keeps your windows tweaks itself."
   else
-    snap=$(jq -c 'with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))' "$legacy_memory" 2>/dev/null) || snap=''
+    snap=$(jq -c "$snapshot_entries" "$legacy_memory" 2>/dev/null) || snap=''
     if [[ -n $snap && $snap != '{}' ]]; then
       memory_write windows "$snap" || return 0
       say "windows: took over what omadows remembered of your tweaks ($legacy_memory), which omalook keeps now."
@@ -483,13 +484,12 @@ current_look() {
   echo "${c:-stock}"
 }
 
-# Before a switch leaves the current look: save its tweaks, once per switch (a retried switch after a failure must not save
-# the values the half-done one put back).
+# Before a switch leaves the current look: save its tweaks once per switch (a retry must not save the half-done values).
 leave_look() {
-  local cur n names=()
+  local cur names
   cur=$(current_look)
   [[ $(state_get '.snapped // ""') != "$cur" ]] || return 0
-  while read -r n; do [[ -n $n ]] && names+=("$n"); done < <(managed_names "$cur")
+  mapfile -t names < <(managed_names "$cur")
   memory_save "$cur" "$cur" "${names[@]}" || true
   state_update --arg l "$cur" '.snapped = $l'
 }
@@ -509,6 +509,17 @@ confirm() { # confirm QUESTION RETRY-COMMAND: yes on y, exit 1 on anything else,
   [[ $answer == y || $answer == Y || $answer == yes ]] || { say "no changes made."; exit 1; }
 }
 
+# extra_state NAME: on or off, as the look's extras status says (nothing when it lists no such extra)
+extra_state() { extras_status | awk -v n="$1" '$1 == n { print $2 }'; }
+
+# extra_on LOOK NAME: turn the extra on and record it as managed; fails, saying why, when it does not come on.
+extra_on() {
+  say "$1: extra $2 on"
+  run_cmd .extras.command on "$2" || { warn "extra $2 did not turn on; see above."; return 1; }
+  [[ $(extra_state "$2") == on ]] || { warn "extra $2 is still off (see the message above)."; return 1; }
+  managed_add "$1" "$2"
+}
+
 # ---------------------------------------------------------------- the commands
 cmd_list() {
   local name state
@@ -520,8 +531,7 @@ cmd_list() {
   done < <(all_looks)
 }
 
-# dressed_info THEME: sets D_owner (the look the dressed theme belongs to) and D_src (the theme it was made from, maybe empty);
-# fails when THEME is not a dressed theme of some look
+# dressed_info THEME: sets D_owner (its look) and D_src (the theme it was made from, maybe empty); fails when not dressed
 dressed_info() {
   D_owner=$(look_of_theme "$1")
   [[ -n $D_owner && -n $(dressed_field "$1" look) ]] || return 1
@@ -534,11 +544,10 @@ dressed_note() { # dressed_note THEME
   echo " (dressed theme of the $D_owner look${D_src:+, made from $D_src$([[ -d $themes_dir/$D_src ]] || echo ' - not installed')})"
 }
 
-# palette_json FILE: the colours of a theme's colors.toml as one JSON object {background, surface, foreground, accent, colors:
-# [red, yellow, green, cyan, blue, magenta]}, or `null` when FILE is not a readable file. The file is only read, as lines
-# `key = "#rrggbb"` (the form Omarchy reads; quotes optional, a bare rrggbb gets its #): never sourced or evaluated. A missing or
-# malformed key is null. surface is lighter_background, else dark_background, else background; a colour is its own key (red)
-# or the ANSI one (color1).
+# palette_json FILE: the colours of a theme's colors.toml as {background, surface, foreground, accent, colors: [red, yellow,
+# green, cyan, blue, magenta]}, or `null` when FILE is not readable. Read as lines `key = "#rrggbb"` (quotes optional), never
+# sourced; a missing or malformed key is null. surface falls back lighter_background, dark_background, background; a
+# colour is its own key (red) or the ANSI one (color1).
 palette_json() {
   [[ -f $1 && -r $1 ]] || { echo null; return 0; }
   jq -Rn '
@@ -555,20 +564,19 @@ palette_json() {
 
 # own_themes: for the loaded, installed look, {dark: {name, palette}|null, light: ...} from its installed theme folders
 own_themes() {
-  local out='{}' mode theme
+  local out='{}' mode theme pal
   for mode in dark light; do
     theme=$(m --arg k "$mode" '.themes[$k] // empty')
-    if [[ -n $theme ]]; then
-      out=$(jq -c --arg k "$mode" --arg n "$theme" --argjson p "$(palette_json "$themes_dir/$theme/colors.toml")" '.[$k] = {name: $n, palette: $p}' <<<"$out")
-    else
-      out=$(jq -c --arg k "$mode" '.[$k] = null' <<<"$out")
-    fi
+    pal=null
+    [[ -z $theme ]] || pal=$(palette_json "$themes_dir/$theme/colors.toml")
+    out=$(jq -c --arg k "$mode" --arg n "$theme" --argjson p "$pal" \
+      '.[$k] = if $n == "" then null else {name: $n, palette: $p} end' <<<"$out")
   done
   echo "$out"
 }
 
-# look_preview: the absolute path of the loaded look's own preview picture, or nothing. Only for an installed look whose folder is
-# there, only a regular file, and no part of the path (inside the look's folder) may be a link: the picture cannot lead out of it.
+# look_preview: the absolute path of the loaded, installed look's preview picture: a regular file, with no link in its
+# path inside the look's folder; nothing otherwise.
 look_preview() {
   local rel part path
   rel=$(m '.preview // empty | strings')
@@ -606,9 +614,9 @@ cmd_status() {
   done < <(all_looks)
 }
 
-# status --json: the same facts as the text, from the same functions, as one JSON object on stdout.
+# status --json: the same facts, from the same functions, as one JSON object.
 status_json() {
-  local name current active info looks=() statuses='' own prev
+  local name current active info looks=() statuses own state
   current=$(state_get .current)
   active=$(active_theme)
   info='{"dressed": false, "look": null, "source": null, "sourceInstalled": null}'
@@ -619,22 +627,28 @@ status_json() {
   while read -r name; do
     load_look "$name" || continue
     statuses=
-    if [[ $(install_state) == installed && -d $L_path ]]; then statuses=$(extras_status); fi
     own=null
-    [[ $(install_state) != installed ]] || own=$(own_themes)
-    prev=$(look_preview)
-    looks+=("$(jq -n --arg name "$name" --arg title "$(m '.title // ""')" --arg state "$(install_state)" --arg statuses "$statuses" \
-      --argjson available "$(m '.extras.available // []')" --argjson man "$M" --argjson own "$own" --arg prev "$prev" \
-      --argjson managed "$(managed_names "$name" | jq -R . | jq -sc .)" '
-      ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
-      | {name: $name, title: $title, label: ($man.label // $title // $name), tagline: ($man.tagline // ""), installState: $state,
-         dress: (($man.dress.command | type) == "array"), accent: (($man.dress.accentCommand | type) == "array"),
-         themes: ($man.themes // {}), ownThemes: $own,
-         layout: (if ($man.layout | type) == "string" then $man.layout else null end), preview: (if $prev == "" then null else $prev end), source: ($man.source // {}), extras: [$available[] | . as $e
+    state=$(install_state)
+    if [[ $state == installed ]]; then
+      own=$(own_themes)
+      [[ ! -d $L_path ]] || statuses=$(extras_status)
+    fi
+    looks+=("$(jq -n --arg name "$name" --arg state "$state" --arg statuses "$statuses" --argjson man "$M" --argjson own "$own" \
+      --arg prev "$(look_preview)" --argjson managed "$(state_get -c --arg l "$name" '.managed[$l] // []')" '
+      ($man.title // "") as $title
+      | ($man.extras.available // []) as $available
+      | ($statuses | split("\n") | map(split(" ")) | map(select(length >= 2))) as $lines
+      | {name: $name, title: $title, label: ($man.label // $title // $name), tagline: ($man.tagline // ""),
+         installState: $state, dress: (($man.dress.command | type) == "array"),
+         accent: (($man.dress.accentCommand | type) == "array"), themes: ($man.themes // {}), ownThemes: $own,
+         layout: (if ($man.layout | type) == "string" then $man.layout else null end),
+         preview: (if $prev == "" then null else $prev end), source: ($man.source // {}),
+         extras: [$available[] | . as $e
           | ($lines | map(select(.[0] == $e.name)) | first // []) as $l
-          | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"), managed: ($managed | index($e.name) != null),
-             description: ($e.description // ""), default: ($e.default // false),
-             label: ($e.label // $e.name), summary: ($e.summary // $e.description // "")}]}')")
+          | {name: $e.name, state: (if $l[1] == "on" then "on" else "off" end), ours: ($l[2] == "ours"),
+             managed: ($managed | index($e.name) != null), description: ($e.description // ""),
+             default: ($e.default // false), label: ($e.label // $e.name),
+             summary: ($e.summary // $e.description // "")}]}')")
   done < <(all_looks)
   printf '%s\n' "${looks[@]:-}" | jq -s --arg look "$(current_look)" --arg prev "$(state_get '.previousTheme // ""')" --arg active "$active" \
     --argjson switched "$([[ -f $state_file && -n $current ]] && echo true || echo false)" --argjson info "$info" '
@@ -659,6 +673,11 @@ parse_opts() {
   done
 }
 
+extra_exists() { # extra_exists NAME: dies unless the loaded look has that extra
+  m -e --arg n "$1" '.extras.available | any(.name == $n)' >/dev/null ||
+    die "$L_name has no extra $1. It has: $(m '[.extras.available[].name] | join(", ")')"
+}
+
 # The names of the extras to turn on, one per line.
 wanted_extras() {
   local list name
@@ -669,8 +688,7 @@ wanted_extras() {
     *)
       list=${opt_extras//,/ }
       for name in $list; do
-        [[ $(m --arg n "$name" '[.extras.available[] | select(.name == $n)] | length') == 1 ]] ||
-          die "$L_name has no extra $name. It has: $(m '[.extras.available[].name] | join(", ")')"
+        extra_exists "$name"
         echo "$name"
       done
       ;;
@@ -684,53 +702,44 @@ install_files() {
 }
 
 # Turn off every managed extra that the target look does not want on (all of them when target is empty).
-extras_off_managed() { # extras_off_managed TARGET WANTED...
-  local target=$1 name want l n keep off_names
+extras_off_managed() ( # extras_off_managed TARGET WANTED...
+  local target=$1 l n name off
   shift
-  local saved=("$M" "$L_name" "$L_kind" "$L_git" "$L_commit" "$L_path")
   while read -r l; do
-    [[ -n $l ]] || continue
-    off_names=()
+    off=()
     while read -r n; do
-      [[ -n $n ]] || continue
-      keep=0
-      if [[ $l == "$target" ]]; then for want in "$@"; do [[ $want == "$n" ]] && keep=1; done; fi
-      ((keep)) || off_names+=("$n")
-    done < <(state_get --arg l "$l" '.managed[$l] // [] | .[]')
-    ((${#off_names[@]})) || continue
+      [[ $l == "$target" && " $* " == *" $n "* ]] || off+=("$n")
+    done < <(managed_names "$l")
+    ((${#off[@]})) || continue
     if load_look "$l" && [[ -d $L_path ]]; then
-      for name in "${off_names[@]}"; do
+      for name in "${off[@]}"; do
         say "$l: extra $name off"
         run_cmd .extras.command off "$name" || warn "could not turn off $name of $l; see above."
       done
     else
-      warn "$l is no longer there to turn off ${off_names[*]}; forgetting them."
+      warn "$l is no longer there to turn off ${off[*]}; forgetting them."
     fi
-    state_update --arg l "$l" --argjson o "$(printf '%s\n' "${off_names[@]}" | jq -R . | jq -sc .)" \
-      '.managed[$l] = ((.managed[$l] // []) - $o) | if (.managed[$l] | length) == 0 then del(.managed[$l]) else . end'
+    managed_remove "$l" "${off[@]}"
   done < <(state_json | jq -r '.managed | keys[]')
-  M=${saved[0]} L_name=${saved[1]} L_kind=${saved[2]} L_git=${saved[3]} L_commit=${saved[4]} L_path=${saved[5]}
-}
+)
 
-# Every extra a look turned on itself (its status says "ours": it holds a record of the earlier value, left by its own
-# installer or by an earlier omalook) is managed from now on, so leaving it puts that value back. An extra that is on with
-# no such record is the owner's and is not taken.
+# Every extra a look turned on itself (its status says "ours") is managed from now on, so leaving puts the earlier value
+# back. One that is on with no such record is the owner's and is not taken.
 adopt_ours() (
   local l n s o
   while read -r l; do
     ( load_look "$l" 2>/dev/null && [[ $(install_state) == installed ]] && source_ready ) || continue
     while read -r n s o; do
       [[ $s == on && $o == ours ]] || continue
-      state_json | jq -e --arg l "$l" --arg n "$n" '.managed[$l] // [] | index($n)' >/dev/null && continue
+      is_managed "$l" "$n" && continue
       say "$l: extra $n was turned on by the look itself; managing it"
-      state_update --arg l "$l" --arg n "$n" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'
+      managed_add "$l" "$n"
     done < <(load_look "$l"; source_ready; extras_status)
   done < <(all_looks)
 )
 
-# The owner's own theme, recorded once, before anything else writes the state: a second switch must not take a look's theme
-# for the original, and an active theme that is itself a look's (installed before omalook) is followed back through the
-# looks' own records. Whatever creates the state file (set, extras) comes through here first.
+# The owner's own theme, recorded once before anything else writes the state, so a second switch never takes a look's theme
+# for the original. Whatever creates the state file (set, extras) comes through here first.
 record_original_once() {
   [[ ! -f $state_file ]] || return 0
   resolve_original
@@ -739,18 +748,16 @@ record_original_once() {
 }
 
 cmd_set() {
-  local arg_look='' look name mode theme want_list status_after retry was
-  local -a want=()
+  local arg_look='' look name mode theme want_list retry was state_name state_value
+  local -a want managed
+  local -A on_before=()
   parse_opts "$@"
   look=$arg_look
   [[ -n $look ]] || usage
   if [[ $look == stock ]]; then cmd_stock; return; fi
-  if ! load_look "$look"; then
-    warn "unknown look '$look'. Known looks: $(known_looks), stock"
-    exit 1
-  fi
+  load_look "$look" || unknown_look "$look" stock
   want_list=$(wanted_extras)
-  while read -r name; do [[ -n $name ]] && want+=("$name"); done <<<"$want_list"
+  mapfile -t want < <(printf %s "$want_list")
 
   # Which theme: the look's dark or light one, as asked, else as the current theme is.
   mode=$opt_mode
@@ -765,9 +772,7 @@ cmd_set() {
   [[ $opt_extras == default ]] || retry+=" --extras $opt_extras"
 
   case $(install_state) in
-    foreign)
-      die "$(foreign_theme) exists and is not a $look theme; not touching it. Move or rename it, then run this again."
-      ;;
+    foreign) foreign_die "$look" ;;
     missing)
       confirm "$look is not installed (source: $(source_label)). Install it, with ${want[*]:-no extras}?" "$retry"
       ensure_source
@@ -785,28 +790,15 @@ cmd_set() {
   extras_off_managed "$look" "${want[@]}"
   [[ $was == "$look" ]] || memory_baseline   # only once a look has really been left
   memory_import_legacy
-  local -A on_before=()
-  local state_name state_value
   while read -r state_name state_value; do on_before[$state_name]=${state_value%% *}; done < <(extras_status)
   for name in "${want[@]}"; do
-    if [[ ${on_before[$name]:-off} == on ]] && ! state_json | jq -e --arg l "$look" --arg n "$name" '.managed[$l] // [] | index($n)' >/dev/null; then
+    if [[ ${on_before[$name]:-off} == on ]] && ! is_managed "$look" "$name"; then
       say "extra $name is already on (yours): leaving it alone"
-      continue
-    fi
-    say "$look: extra $name on"
-    if ! run_cmd .extras.command on "$name"; then
-      warn "extra $name did not turn on; see above."
-      continue
-    fi
-    status_after=$(extras_status | sed -n "s/^$name //p")
-    if [[ $status_after == on || $status_after == "on ours" ]]; then
-      state_update --arg l "$look" --arg n "$name" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'
     else
-      warn "extra $name is still off (see the message above)."
+      extra_on "$look" "$name" || true
     fi
   done
-  local -a managed=()
-  while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+  mapfile -t managed < <(managed_names "$look")
   memory_apply "$look" "${managed[@]}"
   state_update --arg l "$look" '.current = $l | .snapped = ""'
 
@@ -820,8 +812,8 @@ cmd_set() {
 cmd_stock() {
   local prev why src
   if [[ ! -f $state_file ]]; then
-    # No record of a switch. When the active theme is a look's, the desktop is still in one (installed before omalook, or
-    # a state that an older omalook forgot): work the earlier theme out the same way the first switch does.
+    # No record of a switch, but a look's theme is active (installed before omalook, or the state was forgotten):
+    # work the earlier theme out as the first switch does.
     if [[ -n $(look_of_theme "$(active_theme)") ]]; then
       say "no switch was recorded, but $(active_theme) is a theme of a look: looking for your earlier theme in the looks' own records."
       resolve_original
@@ -860,71 +852,50 @@ cmd_stock() {
   say "back to stock. The themes of every look, and every dressed theme, stay installed."
 }
 
-# extras on|off NAME...: the extras of the current look, one by one: what the settings panel's switches run. The same rules as
-# `set`: an extra omalook turns on is recorded as managed (so leaving the look turns it off and puts your earlier value back);
-# one that is on with no record of an earlier value is yours: it is left alone, on or off. Your StartBar tweaks of the extra's keys
-# are saved before and put back after, as when a look is left and entered.
+# extras on|off NAME...: the current look's extras one by one (what the panel's switches run), by the rules of `set`: one
+# that is on with no record is the owner's and is left alone. Your StartBar tweaks of their keys are saved and put back.
 cmd_extras() {
-  local action=${1:-} look name now status_after managed_one exit_code=0
-  local -a managed=()
+  local action=${1:-} look name exit_code=0
+  local -a managed
   [[ $action == on || $action == off ]] || die "usage: omalook extras on|off NAME..."
   shift
   (($#)) || die "omalook extras $action needs the name of an extra."
   look=$(current_look)
   [[ $look != stock ]] || die "the current look is stock, which has no extras. Switch to a look first: omalook set LOOK"
-  load_look "$look" || die "unknown look '$look'. Known looks: $(known_looks), stock"
+  load_look "$look" || unknown_look "$look" stock
   [[ $(install_state) == installed ]] || die "$look is not installed here. omalook set $look installs it."
-  for name in "$@"; do
-    [[ $(m --arg n "$name" '[.extras.available[] | select(.name == $n)] | length') == 1 ]] ||
-      die "$look has no extra $name. It has: $(m '[.extras.available[].name] | join(", ")')"
-  done
+  for name in "$@"; do extra_exists "$name"; done
   ensure_source
   record_original_once
   adopt_ours
-  while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+  mapfile -t managed < <(managed_names "$look")
   memory_merge=1 memory_save "$look" "$look" "${managed[@]}" || true
   for name in "$@"; do
-    now=$(extras_status | awk -v n="$name" '$1 == n { print $2 }')
-    if state_json | jq -e --arg l "$look" --arg n "$name" '.managed[$l] // [] | index($n)' >/dev/null; then managed_one=1; else managed_one=0; fi
     if [[ $action == on ]]; then
-      if [[ $now == on ]]; then
-        if ((managed_one)); then say "$look: extra $name is already on"; else say "$look: extra $name is already on (yours): leaving it alone"; fi
-        continue
-      fi
-      say "$look: extra $name on"
-      if ! run_cmd .extras.command on "$name"; then
-        warn "extra $name did not turn on; see above."
-        exit_code=1
-        continue
-      fi
-      status_after=$(extras_status | awk -v n="$name" '$1 == n { print $2 }')
-      if [[ $status_after == on ]]; then
-        state_update --arg l "$look" --arg n "$name" '.managed[$l] = ((.managed[$l] // []) + [$n] | unique)'
+      if [[ $(extra_state "$name") != on ]]; then
+        extra_on "$look" "$name" || exit_code=1
+      elif is_managed "$look" "$name"; then
+        say "$look: extra $name is already on"
       else
-        warn "extra $name is still off (see the message above)."
+        say "$look: extra $name is already on (yours): leaving it alone"
+      fi
+    elif is_managed "$look" "$name"; then
+      say "$look: extra $name off"
+      if run_cmd .extras.command off "$name"; then
+        managed_remove "$look" "$name"
+      else
+        warn "extra $name did not turn off; see above."
         exit_code=1
       fi
+    elif [[ $(extra_state "$name") == on ]]; then
+      warn "extra $name is on, and omalook did not turn it on (it is yours): not turning it off."
+      exit_code=1
     else
-      if ((managed_one)); then
-        say "$look: extra $name off"
-        if ! run_cmd .extras.command off "$name"; then
-          warn "extra $name did not turn off; see above."
-          exit_code=1
-          continue
-        fi
-        state_update --arg l "$look" --arg n "$name" \
-          '.managed[$l] = ((.managed[$l] // []) - [$n]) | if (.managed[$l] | length) == 0 then del(.managed[$l]) else . end'
-      elif [[ $now == on ]]; then
-        warn "extra $name is on, and omalook did not turn it on (it is yours): not turning it off."
-        exit_code=1
-      else
-        say "$look: extra $name is already off"
-      fi
+      say "$look: extra $name is already off"
     fi
   done
   if [[ $action == on ]]; then
-    managed=()
-    while read -r name; do [[ -n $name ]] && managed+=("$name"); done < <(managed_names "$look")
+    mapfile -t managed < <(managed_names "$look")
     memory_apply "$look" "${managed[@]}"
   fi
   return "$exit_code"
@@ -937,7 +908,7 @@ cmd_memory() {
   local arg=${1:-} f name snap shown=0
   memory_import_legacy
   if [[ -n $arg ]]; then
-    memory_name_ok "$arg" || die "unknown look '$arg'. Known looks: $(known_looks), stock"
+    memory_name_ok "$arg" || unknown_look "$arg" stock
     snap=$(memory_load "$arg")
     if [[ $snap != '{}' ]]; then say "$arg: $(describe_memory "$snap")"; else say "$arg: nothing remembered"; fi
     return 0
@@ -963,7 +934,7 @@ cmd_forget() {
     say "forgot everything remembered."
     return 0
   fi
-  memory_name_ok "$arg" || die "unknown look '$arg'. Known looks: $(known_looks), stock"
+  memory_name_ok "$arg" || unknown_look "$arg" stock
   if [[ -f $memory_dir/$arg.json ]]; then
     rm -f "$memory_dir/$arg.json"
     say "forgot what was remembered for $arg."
@@ -976,8 +947,8 @@ cmd_install() {
   local arg_look=''
   parse_opts "$@"
   [[ -n $arg_look ]] || usage
-  load_look "$arg_look" || die "unknown look '$arg_look'. Known looks: $(known_looks)"
-  [[ $(install_state) != foreign ]] || die "$(foreign_theme) exists and is not a $arg_look theme; not touching it. Move or rename it, then run this again."
+  load_look "$arg_look" || unknown_look "$arg_look"
+  [[ $(install_state) != foreign ]] || foreign_die "$arg_look"
   ensure_source
   install_files
   say "installed. Switch with: omalook set $arg_look"
@@ -987,7 +958,7 @@ cmd_remove() {
   local arg_look=''
   parse_opts "$@"
   [[ -n $arg_look ]] || usage
-  load_look "$arg_look" || die "unknown look '$arg_look'. Known looks: $(known_looks)"
+  load_look "$arg_look" || unknown_look "$arg_look"
   [[ -d $L_path ]] || die "$arg_look has no source folder here ($L_path), so its uninstaller is not available."
   confirm "Remove $arg_look: its theme folders, extras and plugins?" "omalook remove $arg_look --yes"
   if [[ -f $state_file && $(state_get .current) == "$arg_look" ]]; then
@@ -1073,9 +1044,8 @@ theme_preview() {
 }
 
 # enrich_dress_json KIND JSON: JSON, the output of `dress --list --json` (KIND list) or `dress --available --json` (KIND
-# available), with `preview` and `palette` added to every record and, for available, `dressedAs` (the dressed theme made from
-# it) and `active`. JSON itself when it is not an array of records with a name, or on any failure. A dressed folder keeps its own
-# colours, but its picture is a link to the source's: a record whose folder has no regular preview takes the source theme's.
+# available), with `preview` and `palette` added to each record (and `dressedAs` and `active` for available); itself when
+# it is not an array of named records, or on any failure. A dressed folder's picture is a link, so it takes the source's.
 enrich_dress_json() {
   local kind=$1 json=$2 rec name src sdir dir prev pal one out=() dressed='[]' active='' base
   local -a bases=("$themes_dir" "${OMARCHY_PATH:-/nonexistent}/themes" /usr/share/omarchy/themes)
@@ -1118,9 +1088,8 @@ dressed_name_of() {
   jq -r --arg t "$1" '[.[] | select(.source == $t) | .name] | first // empty' <<<"$l" 2>/dev/null
 }
 
-# dress_use THEME FLAGS...: dress THEME (unless a fresh dressed copy of it exists and no flag asks for another), then switch to
-# the dressed theme with `omarchy theme set`. Each step failing is named; the exit status is non-zero then. The dressed theme's
-# name comes from the look's own `dress --list --json` (the record made from THEME), never from a guessed prefix.
+# dress_use THEME FLAGS...: dress THEME (unless a fresh dressed copy exists and no flag asks otherwise), then switch to it.
+# The dressed name comes from the look's own `dress --list --json`, never from a guessed prefix. Each failing step is named.
 dress_use() {
   local theme=$1 name list rc=0
   shift
@@ -1139,13 +1108,11 @@ dress_use() {
   say "using $name"
 }
 
-# dress_cmd KIND ARG...: run the look's dress (KIND dress) or accent (KIND accent) command with ARG... as its argv, from its
-# source folder. The look is --look NAME (taken out of ARG..., wherever it stands) or the current look. Everything else goes to
-# the look's own parser untouched (no shell, no eval), and its exit status is ours. Three cases are ours: `dress --list --json`
-# and `dress --available --json` come back with preview and palette added (enrich_dress_json), and `dress THEME --use` dresses
-# and switches (dress_use).
+# dress_cmd KIND ARG...: run the look's dress or accent command from its source folder with ARG... as its argv; its exit
+# status is ours. The look is --look NAME (taken out of ARG...) or the current look. Only `dress --list|--available
+# --json` (preview and palette added) and `dress THEME --use` (dress_use) are ours; the rest goes through untouched.
 dress_cmd() {
-  local kind=$1 key look='' sub prog rest=() a use=0 json=0 mode='' skip=0 theme='' flags=() out rc=0
+  local kind=$1 key look='' sub need prog rest=() a use=0 json=0 mode='' skip=0 theme='' flags=() out rc=0
   shift
   while (($#)); do
     if [[ $1 == --look ]]; then
@@ -1157,14 +1124,15 @@ dress_cmd() {
       shift
     fi
   done
-  if [[ $kind == dress ]]; then key=.dress.command sub='dress themes'; else key=.dress.accentCommand sub='set an accent'; fi
-  if ((${#rest[@]} == 0)); then
-    if [[ $kind == dress ]]; then die "omalook dress needs a THEME, or --install URL, --list, --remove THEME, --refresh-modules."
-    else die "omalook accent needs a colour like '#e81123', or --from-wallpaper, --reset, --status."; fi
+  if [[ $kind == dress ]]; then
+    key=.dress.command sub='dress themes' need='a THEME, or --install URL, --list, --remove THEME, --refresh-modules'
+  else
+    key=.dress.accentCommand sub='set an accent' need="a colour like '#e81123', or --from-wallpaper, --reset, --status"
   fi
+  ((${#rest[@]})) || die "omalook $kind needs $need."
   [[ -n $look ]] || look=$(current_look)
   [[ $look != stock ]] || die "the current look is stock, which has no theme dressing. Name a look: omalook $kind ... --look NAME"
-  load_look "$look" || die "unknown look '$look'. Known looks: $(known_looks)"
+  load_look "$look" || unknown_look "$look"
   jq -e "$key | type == \"array\"" <<<"$M" >/dev/null 2>&1 || die "the $look look cannot $sub yet (its omalook.json has no $key)."
   source_ready || die "$look is not installed here and has no source folder. Install it first: omalook install $look"
   ensure_source
@@ -1201,9 +1169,8 @@ dress_cmd() {
 }
 
 # ---------------------------------------------------------------- the settings panel
-# The panel is a shell plugin (plugin/ beside this script) that only runs the commands above. It is installed as a copy, with a
-# marker file: a copy keeps working when this checkout moves or is deleted, and the marker is how install, remove and status
-# tell their own folder from somebody else's of the same name. Re-running install is how it is updated.
+# The panel is a shell plugin (plugin/) that only runs the commands above. It is installed as a copy with a marker file,
+# so it outlives this checkout and install, remove and status can tell their own folder from somebody else's.
 panel_check_dest() { # fails, saying so, when the destination exists and is not ours
   [[ -e $panel_dest || -L $panel_dest ]] || return 0
   [[ ! -L $panel_dest && -f $panel_dest/$panel_marker ]] && return 0
@@ -1275,35 +1242,24 @@ panel_status() {
   fi
 }
 
-cmd_panel() {
+panel_open() {
   local answer
+  [[ -f $panel_dest/$panel_marker ]] || die "the panel is not installed. Install it with: omalook panel install"
+  answer=$(omarchy-shell shell toggle "$panel_id") || die "could not reach the Omarchy shell (is it running?)."
+  [[ $answer != false ]] || die "the shell did not open the panel: is it enabled? See: omalook panel status"
+}
+
+cmd_panel() {
   case ${1:-} in
-    install) panel_install ;;
-    remove) panel_remove ;;
-    status) panel_status ;;
-    open)
-      [[ -f $panel_dest/$panel_marker ]] || die "the panel is not installed. Install it with: omalook panel install"
-      answer=$(omarchy-shell shell toggle "$panel_id") || die "could not reach the Omarchy shell (is it running?)."
-      [[ $answer != false ]] || die "the shell did not open the panel: is it enabled? See: omalook panel status"
-      ;;
+    install | remove | status | open) "panel_$1" ;;
     *) die "usage: omalook panel install|remove|open|status" ;;
   esac
 }
 
-case ${1:-} in
-  help|-h|--help) help_text ;;
-  extras) shift; cmd_extras "$@" ;;
-  panel) shift; cmd_panel "$@" ;;
-  dress) shift; dress_cmd dress "$@" ;;
-  accent) shift; dress_cmd accent "$@" ;;
-  list) cmd_list ;;
-  status) shift; cmd_status "$@" ;;
-  set) shift; cmd_set "$@" ;;
-  install) shift; cmd_install "$@" ;;
-  remove) shift; cmd_remove "$@" ;;
-  add) shift; cmd_add "$@" ;;
-  validate) shift; cmd_validate "$@" ;;
-  memory) shift; cmd_memory "$@" ;;
-  forget) shift; cmd_forget "$@" ;;
+cmd=${1:-}
+case $cmd in
+  help | -h | --help) help_text ;;
+  list | status | set | install | remove | add | validate | memory | forget | extras | panel) shift; "cmd_$cmd" "$@" ;;
+  dress | accent) shift; dress_cmd "$cmd" "$@" ;;
   *) usage ;;
 esac
