@@ -1,0 +1,133 @@
+#!/bin/bash
+# The panel's way to run an action (a switch, an extra, a dress, an accent) so that it outlives the panel.
+#
+# Why: the Omarchy shell destroys every panel when it reloads its plugins, and that happens exactly when an action installs or
+# changes a plugin (a look's own panel extra, the taskview, the switcher). A command that is a child of the panel dies with it,
+# half way through a switch. Here the command is a child of a wrapper in its own session (setsid), the wrapper writes the
+# command's output and exit status to files, and the panel (a new one, after a reload) reads them again.
+#
+# Why a script of the plugin and not an `omalook job` subcommand: the panel's test double stands in for omalook by name, and the
+# command to run is passed as argv, never as a string a shell parses (no theme name or URL typed by a user is ever a command).
+#
+#   run-detached start KIND ARG -- COMMAND [ARGS...]   claim the job, run COMMAND detached, return when it has started
+#   run-detached poll                                  one JSON line: the state of the job (below)
+#   run-detached clean                                 remove the files of a finished or dead job
+#
+# The job lives in ${XDG_RUNTIME_DIR:-/tmp}/omalook-panel/ (0700, one job at a time) as job.json (id, kind, arg, label, argv,
+# startedAt, pid), job.log (the command's stdout and stderr) and job.exit (its exit status, written last). Nothing else is kept,
+# and job.json holds the command line only.
+#
+# poll prints {"state":"none"}, {"state":"running","job":J}, {"state":"done","job":J,"code":N,"log":TEXT} or
+# {"state":"interrupted","job":J,"log":TEXT} (the wrapper is gone and left no exit status). A finished job older than ten
+# minutes is removed and read as none. Exit status of start: the command's start status, 75 when a job is running already,
+# 78 when the job folder is not private to this user, 70 when the wrapper did not come up.
+set -u
+umask 077
+
+dir=${XDG_RUNTIME_DIR:-/tmp}/omalook-panel
+self=$(readlink -f "${BASH_SOURCE[0]}")
+keep_seconds=600
+
+die() { echo "run-detached: $2" >&2; exit "$1"; }
+
+# The folder is ours and private: /tmp is shared, and a folder or link someone else made there is not trusted.
+ensure_dir() {
+  [[ ! -L $dir ]] || die 78 "$dir is a link."
+  [[ -d $dir ]] || mkdir -m 700 "$dir" 2>/dev/null || [[ -d $dir ]] || die 78 "cannot make $dir."
+  [[ $(stat -c %u "$dir") == "$(id -u)" ]] || die 78 "$dir belongs to someone else."
+  chmod 700 "$dir"
+}
+
+# Is this pid one of ours (a run-detached process), and not some process that took the number later?
+alive() {
+  [[ $1 =~ ^[0-9]+$ && -r /proc/$1/cmdline ]] || return 1
+  tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -qF run-detached
+}
+
+job_pid() { jq -r '.pid // empty' "$dir/job.json" 2>/dev/null; }
+forget() { rm -f "$dir/job.json" "$dir/job.log" "$dir/job.exit" "$dir/job.json.tmp" "$dir/job.exit.tmp"; }
+log_tail() { tail -c 8192 "$dir/job.log" 2>/dev/null | jq -Rs . 2>/dev/null || echo '""'; }
+
+start() {
+  (($# >= 3)) || die 64 "usage: run-detached start KIND ARG -- COMMAND [ARGS...]"
+  local kind=$1 arg=$2 id json claim
+  shift 2
+  [[ ${1:-} == -- ]] && shift
+  (($#)) || die 64 "no command."
+  ensure_dir
+  if [[ -e $dir/job.json ]]; then
+    # a job that runs: refuse. Anything left of a finished or dead one is replaced.
+    if [[ ! -e $dir/job.exit ]] && alive "$(job_pid)"; then die 75 "a job is running already."; fi
+    forget
+  fi
+  id=$(date +%s%N)-$$
+  # The claim carries this process' pid until the wrapper writes its own: a reader sees a live job in between.
+  json=$(jq -nc --arg id "$id" --arg kind "$kind" --arg arg "$arg" --argjson pid $$ --argjson startedAt "$(date +%s)" \
+    '{id: $id, kind: $kind, arg: $arg, label: ($ARGS.positional | join(" ")), argv: $ARGS.positional, startedAt: $startedAt, pid: $pid}' --args -- "$@") ||
+    die 70 "cannot write the job."
+  claim=$dir/job.json.tmp
+  printf '%s\n' "$json" >"$claim"
+  # ln fails when job.json exists: the claim is atomic, and a second start cannot take it.
+  ln "$claim" "$dir/job.json" 2>/dev/null || { rm -f "$claim"; die 75 "a job is running already."; }
+  rm -f "$claim"
+  : >"$dir/job.log"
+  setsid -f bash "$self" run -- "$@" </dev/null >/dev/null 2>&1 || { forget; die 70 "setsid could not start the job."; }
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ $(job_pid) != "$$" ]] && return 0
+    sleep 0.05
+  done
+  die 70 "the job did not start."
+}
+
+# The detached wrapper: its pid replaces the claim, then the command runs and its status is written last.
+run() {
+  [[ ${1:-} == -- ]] && shift
+  local code
+  jq --argjson pid $$ '.pid = $pid' "$dir/job.json" >"$dir/job.json.tmp" && mv -f "$dir/job.json.tmp" "$dir/job.json"
+  "$@" >"$dir/job.log" 2>&1 </dev/null
+  code=$?
+  printf '%s\n' "$code" >"$dir/job.exit.tmp"
+  mv -f "$dir/job.exit.tmp" "$dir/job.exit"
+}
+
+# state: prints "none", "running", "done" or "interrupted" (a finished job older than keep_seconds is forgotten, and reads as none).
+job_state() {
+  [[ -e $dir/job.json ]] || { [[ -e $dir/job.exit ]] && forget; echo none; return; }
+  if [[ -e $dir/job.exit ]]; then
+    if (($(date +%s) - $(stat -c %Y "$dir/job.exit") > keep_seconds)); then forget; echo none; else echo "done"; fi
+  elif alive "$(job_pid)"; then echo running
+  else echo interrupted
+  fi
+}
+
+poll() {
+  [[ -d $dir && ! -L $dir ]] || { echo '{"state":"none"}'; return; }
+  local state job code
+  state=$(job_state)
+  job=$(jq -c . "$dir/job.json" 2>/dev/null || echo null)
+  case $state in
+    running) jq -nc --argjson job "$job" '{state: "running", job: $job}' ;;
+    done)
+      code=$(tr -dc '0-9' <"$dir/job.exit")
+      jq -nc --argjson job "$job" --argjson code "${code:-1}" --argjson log "$(log_tail)" '{state: "done", job: $job, code: $code, log: $log}' ;;
+    interrupted) jq -nc --argjson job "$job" --argjson log "$(log_tail)" '{state: "interrupted", job: $job, log: $log}' ;;
+    *) echo '{"state":"none"}' ;;
+  esac
+}
+
+clean() {
+  [[ -d $dir && ! -L $dir ]] || return 0
+  case $(job_state) in
+    running) die 75 "a job is running." ;;
+    *) forget ;;
+  esac
+}
+
+case ${1:-} in
+  start) shift; start "$@" ;;
+  run) shift; run "$@" ;;
+  poll) poll ;;
+  clean) clean ;;
+  *) die 64 "usage: run-detached start|poll|clean" ;;
+esac

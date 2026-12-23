@@ -95,5 +95,7 @@
   "status.inUse": "%1 is in use",
   "status.couldntSwitch": "Couldn't switch to %1",
   "status.couldntUse": "Couldn't use %1",
-  "status.exit": "Exit status %1"
+  "status.exit": "Exit status %1",
+  "status.interrupted": "Interrupted: %1",
+  "status.interruptedNote": "It stopped before it finished (the shell was restarted, or the command was killed). What it printed:"
 }

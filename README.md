@@ -167,6 +167,13 @@ and everything it does is one omalook command run as an argument list, never thr
 typed cannot become a command). After each command it reads the JSON again. One command runs at a time: the page dims and its
 controls are off meanwhile.
 
+An action keeps running when the shell reloads its plugins, which switching a look often causes (the look installs its own
+panel extra, and the shell rebuilds every panel): the panel runs actions through `plugin/run-detached`, a small script that
+starts the command in a session of its own and keeps its output and exit status under `$XDG_RUNTIME_DIR/omalook-panel/`
+(mode 0700, one job at a time, only the command line and what it printed). A panel that opens after a reload finds the job,
+shows it running, and reports its result once; a job that stopped without an exit status shows *Interrupted*. Reads stay
+ordinary child processes.
+
 The card is a header (icon, *Appearance*, "Windows 11 · Frost": the look and the colours in use, and a refresh button), a page,
 and a footer. The page is a `PageStack`: the main page, with room for drill-in pages one level deep (they slide in 24 px and
 fade over 160 ms, through the shell's motion setting). Escape closes what was opened last: the question, then a drill-in page,

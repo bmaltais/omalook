@@ -124,6 +124,10 @@ ShellRoot {
     else if (scenario === "stock") stockLook()
     else if (scenario === "busy") busyLook()
     else if (scenario === "keys") keys()
+    else if (scenario === "detach") detach()
+    else if (scenario === "finished") finished()
+    else if (scenario === "interrupted") interrupted()
+    else if (scenario === "old") old()
   }
 
   function windows() {
@@ -443,6 +447,99 @@ ShellRoot {
       check(p.activeFocus && p.cursor === 0, "the cards have the keyboard, on the look now in use")
     }, 12000)
     step("Escape with nothing open closes the card", function() { kt.keyClick(Qt.Key_Escape) }, null, function() { check(root.closed === 1, "the card asked to close") })
+  }
+
+  // ---- actions run detached: they outlive the panel, and a new panel picks them up (what a plugin reload does to the real one)
+  readonly property string jobDir: (Quickshell.env("XDG_RUNTIME_DIR") || "") + "/omalook-panel"
+  Component { id: modelComp; Model {} }
+  FileView { id: anyFile; blockLoading: true; printErrors: false; atomicWrites: false }
+  function readFile(path) {
+    anyFile.path = path
+    anyFile.reload()
+    anyFile.waitForJob()
+    try { return String(anyFile.text() || "") } catch (e) { return "" }
+  }
+  function writeFile(path, text) { anyFile.path = path; anyFile.setText(text); anyFile.waitForJob() }
+  // is this process running (and not a zombie)?
+  function alive(pid) {
+    var stat = root.readFile("/proc/" + pid + "/stat")
+    return stat !== "" && stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z"
+  }
+  function stubPid() { return parseInt(root.readFile(root.stateDir + "/stub.pid")) || 0 }
+  property var oldModel: null
+  property int stubWas: 0
+
+  function detach() {
+    var fresh = function() { var m = modelComp.createObject(root); m.refresh(); return m }
+    var settled = function() { return root.oldModel.loaded && !root.oldModel.busy }
+    step("a model reads", function() { root.oldModel = fresh() }, settled, function() { check(root.oldModel.loaded && root.oldModel.lastActivity === null, "it has read the data and has no earlier action") })
+    step("a held action starts", function() {
+      root.writeFile(root.stateDir + "/gate", "hold\n")
+      check(root.oldModel.setExtra("floating", false) === true, "accepted")
+    }, function() { return root.readFile(root.jobDir + "/job.json") !== "" && root.stubPid() > 0 && root.alive(root.stubPid()) && root.oldModel.following }, function() {
+      var job = JSON.parse(root.readFile(root.jobDir + "/job.json"))
+      check(Object.keys(job).sort().join(",") === "arg,argv,id,kind,label,pid,startedAt", "job.json holds the label and the argv only: " + Object.keys(job).sort().join(","))
+      check(job.kind === "extraOff" && job.arg === "floating" && JSON.stringify(job.argv) === JSON.stringify(["omalook", "extras", "off", "floating"]), "it names the action and its real command")
+      check(root.oldModel.acting && root.oldModel.busy && root.oldModel.activity.kind === "extraOff", "the model is busy with it")
+      root.stubWas = root.stubPid()
+    })
+    step("the panel is destroyed", function() { root.oldModel.destroy(); root.oldModel = null }, function() { return Date.now() - root.since > 800 }, function() {
+      check(root.alive(root.stubWas), "the command still runs after the model (and its processes) went away")
+    })
+    step("a new model finds the job running", function() { root.oldModel = fresh() }, function() { return root.oldModel.acting }, function() {
+      var m = root.oldModel
+      check(m.busy && m.activity.kind === "extraOff" && m.activity.arg === "floating", "it is busy with the job of the first one")
+      check(m.setExtra("floating", true) === false && m.setLook("stock") === false, "one action at a time holds across the reload")
+      check(root.calls().length === 1, "nothing else ran")
+    })
+    step("it is destroyed too, and the command is released", function() { root.oldModel.destroy(); root.oldModel = null; root.writeFile(root.stateDir + "/gate", "go\n") }, function() { return !root.alive(root.stubWas) }, function() {
+      check(!root.alive(root.stubWas), "the command ended by itself")
+    })
+    step("a new model reports what it left", function() { root.oldModel = fresh() }, settled, function() {
+      var m = root.oldModel
+      check(m.lastActivity !== null && m.lastActivity.kind === "extraOff" && m.lastCode === 0, "its result: code " + m.lastCode)
+      check(m.logText.indexOf("stub omalook: extras off floating") >= 0 && m.logText.indexOf("stub warning on stderr") >= 0, "its output: " + m.logText)
+      check(m.lookInfo.extras.filter(function(x) { return x.name === "floating" })[0].state === "off", "the data was read again: the command did its work")
+      check(root.readFile(root.jobDir + "/job.json") === "", "the job files are gone")
+    })
+    step("and says it once", function() { root.oldModel.destroy(); root.oldModel = fresh() }, settled, function() {
+      check(root.oldModel.lastActivity === null && root.calls().length === 1, "the next model has nothing to report, and nothing ran again")
+    })
+    step("done", function() { root.oldModel.destroy(); root.oldModel = null }, null, null)
+  }
+
+  // Job files a panel before this one left (run.sh made them before the shell started)
+  function finished() {
+    var before = null
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      var m = panel.model
+      check(m.lastActivity !== null && m.lastActivity.kind === "extraOff" && m.lastActivity.arg === "floating" && m.lastCode === 0, "the result of the job is reported")
+      check(m.logText.indexOf("finished while the panel was gone") >= 0, "with its output: " + m.logText)
+      check(panel.footerLine.visible && !panel.footerLine.failed && panel.footerLine.text === "Done: Turn off floating", "the footer says so: " + panel.footerLine.text)
+      check(root.calls().length === 0, "nothing ran again")
+      before = m.lastActivity
+    })
+    step("read again", function() { panel.model.refresh() }, function() { return root.idle() && panel.model.loaded }, function() {
+      check(panel.model.lastActivity === before, "it is reported once")
+    })
+  }
+
+  function interrupted() {
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      var m = panel.model
+      check(m.lastActivity !== null && m.lastCode === m.codeInterrupted, "the job that stopped without an exit status is reported as interrupted")
+      var f = panel.footerLine
+      check(f.visible && f.failed && f.text === "Interrupted: Turn off floating", "the footer says so: " + f.text)
+      check(f.detailsAvailable && f.details.indexOf("stopped before it finished") >= 0 && f.details.indexOf("partial output") >= 0 && f.details.indexOf("Exit status") < 0, "its details have the output and no exit status: " + f.details)
+      check(root.calls().length === 0 && m.loaded, "nothing ran again, and the data was read")
+    })
+  }
+
+  // A finished job that nobody looked at for ten minutes is only cleaned away.
+  function old() {
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(panel.model.lastActivity === null && !panel.footerLine.visible, "nothing is reported")
+    })
   }
 
   function nobin() {

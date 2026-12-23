@@ -35,12 +35,49 @@ if [[ -n $lint ]]; then
   [[ -z $problems ]] || fail "panel: qmllint says: $problems"
 fi
 
+# ---- run-detached (the wrapper the panel runs its actions through), on its own
+w=$root/plugin/run-detached
+wrun=$scratch/wrap/run
+mkdir -p "$wrun"
+wd() { XDG_RUNTIME_DIR=$wrun bash "$w" "$@"; }
+# shellcheck disable=SC2016  # the arguments are meant to reach the command as they are
+wd start test one -- bash -c 'sleep 0.6; printf "%s|" "$@"; echo err >&2; exit 3' _ '$(touch pwned)' '--x y' "it's" || fail "run-detached: start failed"
+[[ $(stat -c %a "$wrun/omalook-panel") == 700 ]] || fail "run-detached: the job folder is not 0700"
+wd start test two -- true 2>/dev/null
+[[ $? == 75 ]] || fail "run-detached: a second job was not refused with 75"
+[[ $(wd poll | jq -r '.state + " " + .job.kind + " " + (.job.argv | length | tostring)') == "running test 7" ]] || fail "run-detached: poll did not say running: $(wd poll)"
+[[ $(jq -r 'keys | join(",")' "$wrun/omalook-panel/job.json") == "arg,argv,id,kind,label,pid,startedAt" ]] || fail "run-detached: job.json has other keys: $(jq -c keys "$wrun/omalook-panel/job.json")"
+for _ in $(seq 60); do [[ $(wd poll | jq -r .state) == running ]] || break; sleep 0.1; done
+[[ $(wd poll | jq -r '.state + " " + (.code | tostring)') == "done 3" ]] || fail "run-detached: poll did not say done 3: $(wd poll)"
+[[ $(wd poll | jq -r .log) == $'$(touch pwned)|--x y|it\'s|err' ]] || fail "run-detached: the output or the argv changed: $(wd poll | jq -c .log)"
+[[ ! -e pwned && ! -e $scratch/pwned ]] || fail "run-detached: an argument was run by a shell"
+wd clean
+[[ -z $(find "$wrun/omalook-panel" -mindepth 1) && $(wd poll) == '{"state":"none"}' ]] || fail "run-detached: clean left files"
+mkdir -p "$scratch/wrap/elsewhere" "$scratch/wrap/link"
+ln -s "$scratch/wrap/elsewhere" "$scratch/wrap/link/omalook-panel"
+XDG_RUNTIME_DIR=$scratch/wrap/link bash "$w" start test three -- true 2>/dev/null
+[[ $? == 78 ]] || fail "run-detached: a job folder that is a link was not refused with 78"
+
+# a job's files, left as a panel that was reloaded leaves them: seed_job RUNDIR finished|interrupted|old
+seed_job() {
+  local jd=$1/omalook-panel
+  mkdir -p "$jd" && chmod 700 "$jd"
+  jq -nc --argjson t "$(date +%s)" '{id: "seed", kind: "extraOff", arg: "floating", label: "omalook extras off floating", argv: ["omalook", "extras", "off", "floating"], startedAt: $t, pid: 2147483646}' >"$jd/job.json"
+  case $2 in
+    interrupted) printf 'partial output\n' >"$jd/job.log" ;;
+    *) printf 'stub omalook: extras off floating\nfinished while the panel was gone\n' >"$jd/job.log"; echo 0 >"$jd/job.exit" ;;
+  esac
+  [[ $2 != old ]] || touch -d '11 minutes ago' "$jd/job.exit"
+}
+
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
   local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
   local avail_file=available.json
   if [[ $name == one ]]; then avail_file=available-one.json; fi
-  mkdir -p "$state" "$home/.local/state/omarchy"
+  local run=$scratch/run-$name
+  mkdir -p "$state" "$home/.local/state/omarchy" "$run"
+  case $name in finished | interrupted | old) seed_job "$run" "$name" ;; esac
   mkdir -p "$home/.local/state/omarchy/current/theme"
   cp "$here/fixtures/theme/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
   cp "$here/fixtures/$fixture" "$state/status.json"
@@ -53,7 +90,7 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   if [[ $bin == bin ]]; then path=$here/bin:/usr/bin:/bin; else path=/usr/bin:/bin; fi
   # No display of any kind: the card is drawn offscreen with the software renderer.
   (cd "$scratch" && env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE \
-    HOME="$home" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
+    HOME="$home" XDG_RUNTIME_DIR="$run" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" OMARCHY_PATH="$omarchy" PATH="$path" \
     PANEL_STATE="$state" PANEL_SCENARIO="$name" PANEL_OUT="$out" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
     timeout 90 quickshell -p "$cfg" --no-color >"$log" 2>&1 </dev/null)
@@ -65,6 +102,11 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   # QML warnings of our own files (an unknown property, a failed binding) are failures too
   if grep -E 'WARN|ERROR' "$log" | grep -F "$root/plugin" | grep -vE 'FolderListModel|libEGL' >"$scratch/warn"; [[ -s $scratch/warn ]]; then
     fail "panel $name: QML warnings: $(head -5 "$scratch/warn")"
+  fi
+  # the job folder is private, and nothing is left in it when a scenario ends (the panel cleans up what it reported)
+  if [[ -d $run/omalook-panel ]]; then
+    [[ $(stat -c %a "$run/omalook-panel") == 700 ]] || fail "panel $name: the job folder is not 0700"
+    [[ -z $(find "$run/omalook-panel" -mindepth 1) ]] || fail "panel $name: job files were left: $(find "$run/omalook-panel" -mindepth 1 | tr '\n' ' ')"
   fi
   PANEL_LAST_STATE=$state
 }
@@ -81,6 +123,10 @@ run_scenario one windows.status.json
 run_scenario stock stock.status.json
 run_scenario busy windows.status.json
 run_scenario keys windows.status.json
+run_scenario detach windows.status.json
+run_scenario finished windows.status.json
+run_scenario interrupted windows.status.json
+run_scenario old windows.status.json
 
 # every string the panel uses is in en.json, and every string in en.json is used
 used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)

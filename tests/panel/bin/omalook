@@ -2,6 +2,7 @@
 # The panel's test double for omalook: the four JSON reads answer from $PANEL_STATE/*.json, every other command is recorded
 # as one JSON array per line in $PANEL_STATE/calls.jsonl, prints a line, and (for extras and set) changes status.json the way
 # omalook would. A file $PANEL_STATE/exit holding a number makes the next action fail with it.
+# $PANEL_STATE/stub.pid is the pid of the last action (the panel runs actions detached; the tests look at that process).
 set -u
 state=${PANEL_STATE:?}
 # $PANEL_STATE/slow (seconds): status --json answers that late, and ignores SIGTERM meanwhile (a reader the panel gave up on)
@@ -15,7 +16,10 @@ esac
 jq -nc '["omalook"] + $ARGS.positional' --args -- "$@" >>"$state/calls.jsonl"
 echo "stub omalook: $*"
 echo "stub warning on stderr" >&2
+echo $$ >"$state/stub.pid"
 sleep "$(cat "$state/hold" 2>/dev/null || echo 0.3)"
+# $PANEL_STATE/gate holding "hold": the command waits until the file says anything else (the test releases it)
+while [[ $(cat "$state/gate" 2>/dev/null) == hold ]]; do sleep 0.05; done
 if [[ -f $state/exit ]]; then code=$(cat "$state/exit"); rm -f "$state/exit"; exit "$code"; fi
 edit() { jq "$@" "$state/status.json" >"$state/status.new" && mv "$state/status.new" "$state/status.json"; }
 # shellcheck disable=SC2016  # jq programs: the $names are jq's

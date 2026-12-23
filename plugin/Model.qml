@@ -7,6 +7,11 @@ import "Validate.js" as Validate
 // (`status --json`, `dress --list --json`, `dress --available --json`, `accent --status --json`) and every action is one omalook command, run as an argv
 // array (no shell, so a theme name or a URL that was typed cannot become a command). One command at a time; after each, the
 // JSON is read again.
+//
+// The reads are children of the panel. An action is not: the shell destroys the panel when it reloads its plugins, which an action
+// often causes (a look's own panel extra, the taskview), and a child would die half way through a switch. Actions run through
+// run-detached (a wrapper in its own session that keeps the output and the exit status in files), and this model follows
+// that job: a new panel after a reload finds it again, shows it running, and reports its result.
 Item {
   id: root
   visible: false
@@ -52,6 +57,15 @@ Item {
   property var lastActivity: null
   property int lastCode: 0
   property string logText: ""
+  // lastCode of a job that stopped without an exit status (its wrapper was killed): the panel says Interrupted, not an exit status.
+  readonly property int codeInterrupted: -2
+
+  // The wrapper of the actions (a script beside this file; run through bash, so it needs no executable bit). It finds its job
+  // folder itself, so the panel and the tests only differ by XDG_RUNTIME_DIR.
+  readonly property string wrapper: Qt.resolvedUrl("run-detached").toString().replace(/^file:\/\//, "")
+  property bool following: false        // a job is running and is polled
+  property int pollFailures: 0
+  property int pollInterval: 500
 
   // One command, its output and exit status. `finished` comes once, when the process has ended and both streams are read.
   component Runner: Process {
@@ -110,16 +124,23 @@ Item {
   Runner { id: dressRun; onFinished: function(code, out) { root.dressRead(code, out) } }
   Runner { id: availableRun; onFinished: function(code, out) { root.availableRead(code, out) } }
   Runner { id: accentRun; onFinished: function(code, out) { root.accentRead(code, out) } }
-  Runner { id: actionRun; onFinished: function(code, out, err) { root.actionEnded(code, out, err) } }
+  Runner { id: launchRun; onFinished: function(code, out, err) { root.launched(code, err) } }
+  Runner { id: pollRun; onFinished: function(code, out, err) { root.polled(code, out, err) } }
+  Runner { id: cleanRun; onFinished: function() { root.startReads() } }
 
   property int readsLeft: 0
   // Raised when the watchdog gives up on the readers: one that was killed (or is only slow) and exits later is not heard.
   property int generation: 0
   property int readTimeout: 20000
 
+  // Look at the job folder first: an action that a panel before this one started may still run, or have finished unseen.
   function refresh() {
-    if (!busy) startReads()
+    if (busy) return
+    reading = true
+    pollRun.start(wrapperArgv(["poll"]))
   }
+
+  function wrapperArgv(args) { return ["bash", wrapper].concat(args) }
 
   function startReads() {
     reading = true
@@ -205,21 +226,74 @@ Item {
     }
   }
 
-  // ---- the actions: one omalook command each
+  // ---- the actions: one omalook command each, run detached (see the top)
   // act(kind, arg, argv): false when something runs already (the panel disables its buttons then too).
   function act(kind, arg, argv) {
     if (busy) return false
     activity = { kind: kind, arg: arg }
     acting = true
-    actionRun.start(argv)
+    launchRun.start(wrapperArgv(["start", kind, arg, "--"].concat(argv)))
     return true
   }
 
-  function actionEnded(code, out, err) {
-    lastActivity = activity
+  // The wrapper has started the job (code 0) or could not (a job runs already, no setsid, a job folder that is not ours).
+  function launched(code, err) {
+    if (code !== 0) {
+      jobEnded(activity, code, err, false)
+      return
+    }
+    pollFailures = 0
+    following = true
+    pollTimer.restart()
+    pollNow()
+  }
+
+  function pollNow() {
+    if (!pollRun.running) pollRun.start(wrapperArgv(["poll"]))
+  }
+
+  Timer {
+    id: pollTimer
+    interval: root.pollInterval
+    repeat: true
+    onTriggered: root.pollNow()
+  }
+
+  function polled(code, out, err) {
+    var d = Validate.parseJson(out)
+    if (code !== 0 || !d || typeof d.state !== "string") {
+      // A poll that cannot run is retried; a few in a row end the wait (nothing may keep the panel busy for ever).
+      if (following && ++pollFailures >= 6) jobEnded(activity, 1, err, true)
+      else if (!following) startReads()
+      return
+    }
+    pollFailures = 0
+    var job = d.job && typeof d.job === "object" ? d.job : null
+    var seen = job && typeof job.kind === "string" ? { kind: job.kind, arg: typeof job.arg === "string" ? job.arg : "" } : null
+    if (d.state === "running" && seen) {
+      // A job of an earlier panel (or the one this panel started): busy until it ends.
+      if (!following) { activity = seen; acting = true; reading = false; following = true; pollTimer.restart() }
+    } else if (d.state === "done" && seen) {
+      jobEnded(seen, typeof d.code === "number" ? d.code : 1, typeof d.log === "string" ? d.log : "", true)
+    } else if (d.state === "interrupted" && seen) {
+      jobEnded(seen, codeInterrupted, typeof d.log === "string" ? d.log : "", true)
+    } else if (following) {
+      // The job was cleaned away by another panel while this one waited: nothing is left to report but that it is gone.
+      jobEnded(activity, codeInterrupted, "", true)
+    } else {
+      startReads()
+    }
+  }
+
+  // The job is over: keep what it said, forget its files, and read the data again.
+  function jobEnded(job, code, log, hadJob) {
+    following = false
+    pollTimer.stop()
+    lastActivity = job
     lastCode = code
-    logText = Validate.tail(out.replace(/\n+$/, "") + (out !== "" && err !== "" ? "\n" : "") + err, 14, 3000)
-    startReads()
+    logText = Validate.tail(String(log).replace(/\n+$/, ""), 14, 3000)
+    if (hadJob) cleanRun.start(wrapperArgv(["clean"]))
+    else startReads()
   }
 
   function lookState(name) {
