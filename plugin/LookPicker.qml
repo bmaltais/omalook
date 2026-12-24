@@ -55,6 +55,21 @@ FocusScope {
     list.push(stockEntry)
     return list
   }
+  // What the Repeater is given: the names, in order. A status read makes new `entries` every time, and a model made of those
+  // would rebuild every card (the hover and the preview picture lost). The names change only when a look comes or goes or the
+  // order does, so the same cards stay and each reads its entry by name.
+  property var names: []
+  function syncNames() {
+    var next = []
+    for (var i = 0; i < entries.length; i++) next.push(entries[i].name)
+    if (next.length !== names.length || next.some(function(n, j) { return n !== names[j] })) names = next
+  }
+  function entryNamed(name) {
+    for (var i = 0; i < entries.length; i++) if (entries[i].name === name) return entries[i]
+    return blankEntry
+  }
+  readonly property var blankEntry: ({ name: "", label: "", tagline: "", isStock: false, layout: "", preview: "", scheme: null, installState: "installed", sourceGit: "", sourceCommit: "" })
+  Component.onCompleted: syncNames()
   // Three to a row; the cards keep that width with fewer (two cards are not stretched over the row).
   readonly property int columns: 3
   readonly property real cardWidth: Math.floor((width - (columns - 1) * Style.spacing.lg) / columns)
@@ -103,7 +118,7 @@ FocusScope {
   }
 
   // the list can shrink under a focused card (a refresh): the cursor never points past its last card
-  onEntriesChanged: if (cursor >= entries.length) cursor = entries.length - 1
+  onEntriesChanged: { syncNames(); if (cursor >= entries.length) cursor = entries.length - 1 }
 
   onAskedChanged: if (asked === null && question.activeFocus) takeFocus()
 
@@ -134,23 +149,24 @@ FocusScope {
 
       Repeater {
         id: repeater
-        model: root.entries
+        model: root.names
         delegate: LookCard {
-          required property var modelData
+          required property string modelData
           required property int index
+          readonly property var entry: root.entryNamed(modelData)
           Layout.preferredWidth: root.cardWidth
           Layout.fillHeight: true
           Layout.alignment: Qt.AlignLeft | Qt.AlignTop
-          label: modelData.label
-          tagline: modelData.installState === "foreign" ? strings.t("look.foreign") : modelData.tagline
-          blocked: modelData.installState === "foreign"
-          layout: modelData.layout
-          preview: modelData.preview
-          scheme: modelData.scheme
-          selected: modelData.name === root.current
-          needsDownload: modelData.installState === "missing"
+          label: entry.label
+          tagline: entry.installState === "foreign" ? strings.t("look.foreign") : entry.tagline
+          blocked: entry.installState === "foreign"
+          layout: entry.layout
+          preview: entry.preview
+          scheme: entry.scheme
+          selected: entry.name === root.current
+          needsDownload: entry.installState === "missing"
           downloadText: "󰇚  " + strings.t("look.download")
-          working: root.workingLook === modelData.name
+          working: root.workingLook === entry.name
           hasCursor: root.cursor === index && (root.activeFocus || root.pointer) && !root.busy
           foreground: root.foreground
           fontFamily: root.fontFamily

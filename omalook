@@ -61,8 +61,6 @@ manifest_problems='
   def okname: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$");
   def okcmd: type == "array" and length > 0 and all(.[]; type == "string")
     and (.[0] | test("^\\./[A-Za-z0-9._/-]+$") and (contains("..") | not));
-  def okpreview: test("^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$") and (split("/") | all(. != "." and . != ".."))
-    and test("\\.(png|jpg|webp)$"; "i");
   [
     (select(.schemaVersion != 1) | "schemaVersion must be 1"),
     (if (.name | type) != "string" or (.name | test("^[a-z][a-z0-9-]*$") | not)
@@ -97,15 +95,17 @@ manifest_problems='
      else empty end),
     (select(has("layout") and (.layout | type) != "string")
      | "layout must be text (taskbar-bottom, menubar-dock or tiled)"),
-    (select(has("preview") and ((.preview | type) != "string" or (.preview | okpreview | not)))
-     | "preview must be a path inside the look folder to a png, jpg or webp (no leading /, no .. and no . part)"),
     (select((.source.git // "x" | type) != "string") | "source.git must be text")
   ] | .[]'
 
 # What is worth saying about a manifest that is valid: one line each. `validate` and `add` say it, not every command.
 manifest_warnings='
-  select((.layout | type) == "string" and ((.layout | IN("taskbar-bottom", "menubar-dock", "tiled")) | not))
-  | "layout \"\(.layout)\" is not one omalook knows (taskbar-bottom, menubar-dock, tiled): the panel draws a plain card for it"'
+  def okpreview: type == "string" and test("^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$") and (split("/") | all(. != "." and . != ".."))
+    and test("\\.(png|jpg|webp)$"; "i");
+  (select(has("preview") and (.preview | okpreview | not))
+   | "preview \(.preview | tojson) is ignored (it must be a path inside the look folder to a png, jpg or webp, with no leading /, no .. and no . part): the panel draws the layout, not a picture"),
+  (select((.layout | type) == "string" and ((.layout | IN("taskbar-bottom", "menubar-dock", "tiled")) | not))
+   | "layout \"\(.layout)\" is not one omalook knows (taskbar-bottom, menubar-dock, tiled): the panel draws a plain card for it")'
 
 validate_json() { # validate_json FILE WHAT: exit 1 with every problem
   local problems
@@ -581,7 +581,8 @@ look_preview() {
   local rel part path
   rel=$(m '.preview // empty | strings')
   [[ -n $rel && $(install_state) == installed && -d $L_path && $L_path == /* ]] || return 0
-  [[ $rel != /* && ${rel,,} =~ \.(png|jpg|webp)$ ]] || return 0
+  # a preview that fails these is only a warning at validate, so this is the one place that keeps it inside the folder
+  [[ $rel =~ ^[A-Za-z0-9._\ -]+(/[A-Za-z0-9._\ -]+)*$ && ${rel,,} =~ \.(png|jpg|webp)$ ]] || return 0
   path=$L_path
   while IFS= read -r part; do
     [[ -n $part && $part != . && $part != .. ]] || return 0

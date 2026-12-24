@@ -777,16 +777,18 @@ for edit in '.layout = 5' '.layout = null' '.layout = ["tiled"]'; do
   vman "$edit" && fail "validate accepted $edit"
   grep -q 'layout must be text' "$scratch/out" || fail "validate: no layout problem for $edit: $(cat "$scratch/out")"
 done
+# a preview that is not a safe path (or not text) is a warning, never an error: the look stays valid and has no picture
 # shellcheck disable=SC2016  # '$(x)' is a path to refuse, and $p is jq's
-for path in '../x.png' 'img/../../x.png' '/etc/x.png' './img/shot.png' 'img//shot.png' 'img/shot.txt' 'img/' '' 'img/shot.png/..' 'a\\b.png' 'a$(x).png' '-x.gif'; do
-  vman --arg p "$path" '.preview = $p' && fail "validate accepted the preview path '$path'"
-  grep -q 'preview must be a path inside' "$scratch/out" || fail "validate: no preview problem for '$path': $(cat "$scratch/out")"
+for path in '../x.png' 'img/../../x.png' '/etc/x.png' './img/shot.png' 'img//shot.png' 'img/shot.txt' 'img/' '' 'img/shot.png/..' 'a\\b.png' 'a$(x).png' '-x.gif' 'preview@2x.png'; do
+  vman --arg p "$path" '.preview = $p' || fail "validate refused the preview path '$path' (a warning only): $(cat "$scratch/out")"
+  grep -q 'warning: preview .* is ignored' "$scratch/out" || fail "validate: no preview warning for '$path': $(cat "$scratch/out")"
 done
-for edit in '.preview = 5' '.preview = null' '.preview = ["a.png"]'; do
-  vman "$edit" && fail "validate accepted $edit"
+for edit in '.preview = 5' '.preview = null' '.preview = ["a.png"]' '.preview = {"png": "a.png"}'; do
+  vman "$edit" || fail "validate refused $edit (a warning only): $(cat "$scratch/out")"
+  grep -q 'warning: preview .* is ignored' "$scratch/out" || fail "validate: no preview warning for $edit: $(cat "$scratch/out")"
 done
-vman '.preview = "a/b c/d.WEBP"' || fail "validate rejected a plain nested preview path: $(cat "$scratch/out")"
-vman '.preview = "shot.jpg"' || fail "validate rejected a jpg preview: $(cat "$scratch/out")"
+vclean '.preview = "a/b c/d.WEBP"' || fail "validate: a plain nested preview path was not clean: $(cat "$scratch/out")"
+vclean '.preview = "shot.jpg"' || fail "validate: a jpg preview was not clean: $(cat "$scratch/out")"
 # status --json: `layout` is the text or null; `preview` is the absolute path only for an installed look, whose file is a regular one
 # reached through no link
 new_home pv
@@ -818,9 +820,14 @@ rm "$pv/img"
 mkdir -p "$pv/img/shot.png"
 pv_is preview null "a folder in place of the picture"
 rm -r "$pv/img"
-# a manifest that the checks would refuse is refused by status too (it never lists the look), so there is nothing to follow
-pv_edit '.preview = "../outside/secret.png"'
-om status --json >"$scratch/status.json" 2>&1 && fail "status --json read a manifest with a preview that leaves the folder" || true
+# a bad preview (a path that leaves the folder, an odd file name, not text) is a null preview, and status --json still lists every look
+mkdir -p "$pv/img" && printf 'png' >"$pv/img/shot.png" && printf 'png' >"$pv/img/preview@2x.png"
+for edit in '.preview = "../outside/secret.png"' '.preview = "img/preview@2x.png"' '.preview = {"png": "img/shot.png"}' '.preview = 5' '.preview = null'; do
+  pv_edit "$edit"
+  pv_is preview null "a bad preview ($edit)"
+  jq -e '.looks | length >= 2' "$scratch/status.json" >/dev/null || fail "status --json lost looks over $edit: $(jq -c '[.looks[].name]' "$scratch/status.json")"
+done
+rm -r "$pv/img"
 pv_edit '.preview = "img/shot.png" | del(.layout)'
 mkdir -p "$pv/img" && printf 'png' >"$pv/img/shot.png"
 pv_is layout null "a look with no layout"
@@ -1097,6 +1104,17 @@ run "$root/install.sh" --uninstall >/dev/null 2>&1 && fail "install.sh --uninsta
 rm -f "$home/.local/bin/omalook" && ln -s /usr/bin/true "$home/.local/bin/omalook"
 run "$root/install.sh" >/dev/null 2>&1 && fail "install.sh replaced a foreign link"
 [[ $(readlink "$home/.local/bin/omalook") == /usr/bin/true ]] || fail "install.sh changed a foreign link"
+
+# ---- scripts/check-pins: a look repo on this machine must hold the pinned commit, and its omalook.json must match the entry
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/repos/one" >"$scratch/out" 2>&1 || fail "check-pins failed on a matching pin: $(cat "$scratch/out")"
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/nowhere" >"$scratch/out" 2>&1 || fail "check-pins failed when the look's repo is not on this machine: $(cat "$scratch/out")"
+mkdir -p "$scratch/pins"
+jq '.source.commit = "0123456789abcdef0123456789abcdef01234567"' "$scratch/builtin/one.json" >"$scratch/pins/one.json"
+"$root/scripts/check-pins" "$scratch/pins" "$scratch/repos/one" >"$scratch/out" 2>&1 && fail "check-pins passed a pin whose commit is not in the repo"
+grep -q 'FAIL: one: the pin 0123456789abcdef0123456789abcdef01234567 is not in' "$scratch/out" || fail "check-pins: no loud message for a missing commit: $(cat "$scratch/out")"
+jq '.tagline = "changed"' "$scratch/builtin/one.json" >"$scratch/pins/one.json"
+"$root/scripts/check-pins" "$scratch/pins" "$scratch/repos/one" >"$scratch/out" 2>&1 && fail "check-pins passed an entry that differs from the repo's omalook.json"
+grep -q 'differs from omalook.json' "$scratch/out" || fail "check-pins: no message for a differing entry: $(cat "$scratch/out")"
 
 ((failed == 0)) && echo "omalook tests: ok"
 exit "$failed"

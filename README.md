@@ -33,7 +33,7 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook dress THEME [--light\|--dark] [--accent X]`, `omalook dress --install URL [--no-switch]`, `--list`, `--remove THEME`, `--refresh-modules` | Dress an Omarchy theme in the current look, or install a theme and dress it (below). |
 | `omalook accent COLOR\|--from-wallpaper\|--reset\|--status` | The look's accent colour (below). |
 | `omalook add PATH\|GIT-URL [--commit SHA]` | Register a look from its `omalook.json`. |
-| `omalook validate PATH\|FILE` | Check a look's `omalook.json`: problems (exit 1), and warnings (an unknown `layout`) that leave it valid. |
+| `omalook validate PATH\|FILE` | Check a look's `omalook.json`: problems (exit 1), and warnings (an unknown `layout`, a `preview` that is not a safe path) that leave it valid. |
 
 Put `omalook` on your `PATH` with `./install.sh` (a symlink `~/.local/bin/omalook` to this folder's script; it refuses a
 file or link of that name that is not its own, and `./install.sh --uninstall` removes the link). `windows` and `macos` are
@@ -340,7 +340,7 @@ folder; `dress.command` and `dress.accentCommand` are checked like `extras.comma
 the look's card: `taskbar-bottom`, `menubar-dock` or `tiled`. Any other word is a warning from `omalook validate` (the panel
 draws a plain card for it), and a value that is not text is an error; leave it out and the card is plain too. `preview` is a
 path inside the look's own folder to a real screenshot, `png`, `jpg` or `webp`: relative, with no `..` and no `.` part, so it
-cannot name a file outside the folder (a bad path is an error). `status --json` gives its absolute path only when the look
+cannot name a file outside the folder (a bad value, such as `preview@2x.png`, `../x.png` or an object, is a warning from `omalook validate` and the look has no picture: it never makes `status --json` fail for the other looks). `status --json` gives its absolute path only when the look
 is installed and the file is a regular file reached through no link at all, in the folder or in the path (a link is
 never followed); otherwise `null`. The two keys sit in the manifest, so they are part of what the pin checks.
 
@@ -365,7 +365,7 @@ Nothing else of yours is touched except through a look's own installer and extra
 ## Testing
 
 `scripts/check` runs shellcheck, validates the shipped looks (and that they match the repos' own `omalook.json` at the
-pinned commit when those sit in `~/github`), and `tests/omalook.sh`: fake looks, a scratch `HOME`, a stub `omarchy`,
+pinned commit when those sit in `~/github`; `scripts/check-pins` fails when such a repo lacks the pinned commit: `git fetch` it), and `tests/omalook.sh`: fake looks, a scratch `HOME`, a stub `omarchy`,
 prompts answered through a real pty. It covers set on an installed look, on a missing look answering n and y, `--yes`,
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
 failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
