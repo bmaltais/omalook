@@ -1,10 +1,12 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import QtQuick.Controls
 import QtTest
 import qs.Commons
 import qs.Commons as Commons
 import "omalook-panel"
+import "omalook-panel/Validate.js" as Validate
 
 // The panel's card, loaded in a scratch shell (tests/panel/run.sh) with a stub omalook, offscreen: a scenario of steps (PANEL_SCENARIO)
 // that calls the model the way the buttons do and checks what was run (the stub records every argv) and what the model then
@@ -85,11 +87,11 @@ ShellRoot {
   function labels() { var out = []; for (var i = 0; i < panel.picker.entries.length; i++) out.push(panel.picker.cardAt(i).label); return out.join(",") }
   function grab(file) {
     // wait for the fade of a busy page to end first
-    step("settle for " + file, null, function() { return Math.abs(panel.pages.opacity - (panel.dimmed ? 0.45 : 1)) < 0.01 && panel.picker.box.settled })
+    step("settle for " + file, null, function() { return Math.abs(panel.pages.opacity - (panel.dimmed ? 0.45 : 1)) < 0.01 && panel.picker.box.settled && panel.pages.progress === (panel.pages.drilled ? 1 : 0) })
     step("picture " + file, function() {
       root.grabbed = false
       if (root.outDir === "") { root.grabbed = true; return }
-      card.grabToImage(function(result) { result.saveToFile(root.outDir + "/" + file); root.grabbed = true })
+      card.grabToImage(function(result) { result.saveToFile(root.outDir + "/" + file.replace(/\.png$/, root.suffix + ".png")); root.grabbed = true })
     }, function() { return root.grabbed })
   }
 
@@ -116,8 +118,15 @@ ShellRoot {
 
   function ready() { return panel.model.loaded && root.idle() }
 
+  // a scenario that ends in -light runs with a light panel theme (run.sh puts one in the scratch home); its pictures end in -light
+  readonly property bool light: /-light$/.test(scenario)
+  readonly property string kind: scenario.replace(/-light$/, "")
+  readonly property string suffix: light ? "-light" : ""
   Component.onCompleted: {
-    if (scenario === "windows") windows()
+    if (kind === "colours") colours()
+    else if (scenario === "nodress") nodress()
+    else if (kind === "themes" || kind === "themes30" || kind === "themes0") themesPage()
+    else if (scenario === "windows") windows()
     else if (scenario === "one") one()
     else if (scenario === "macos") macos()
     else if (scenario === "fail") fail()
@@ -146,25 +155,11 @@ ShellRoot {
       check(m.readError === "", "no read error")
       var names = function(list) { return list.map(function(r) { return r.name }).join(",") }
       check(names(m.available) === "aether,broken-theme,frost,mine,nord,rose-pine,tokyo-night,zen", "the installed themes were read, and a name that starts with a dash was dropped: " + names(m.available))
-      check(names(m.undressed) === "aether,broken-theme,zen", "the themes you installed that are not dressed: " + names(m.undressed))
-      check(m.undressedReady === 2 && m.canDressAll, "two of them can be dressed, so Dress all is offered")
-      check(m.installable.join(",") === "rose-pine,tokyo-night", "Omarchy's own themes that are not dressed are in the list: " + m.installable.join(","))
+      check(m.themes.map(function(t) { return t.key }).join(",") === "source:aether,source:broken-theme,source:frost,source:mine,source:nord,source:rose-pine,source:tokyo-night,source:zen,dressed:windows-sleighride", "one entry for each source theme, and one for the dressed theme whose source is gone: " + m.themes.map(function(t) { return t.key }).join(","))
+      check(m.newCount === 2, "two of yours are new, and can be styled: " + m.newCount)
       check(m.staleCount === 1, "one dressed theme has an updated source")
       var redress = m.lookInfo.extras.filter(function(x) { return x.name === "redress" })[0]
       check(redress && redress.state === "off" && redress.description.indexOf("windows-THEME") >= 0, "the redress extra comes with its description")
-    })
-    // each theme row draws what its record has: a picture that loads, else the palette tile, else a plain one
-    step("the theme rows draw their pictures", null, function() {
-      var d = panel.legacy.dressedRows, u = panel.legacy.undressedRows
-      return d.count === 3 && u.count === 3 && d.itemAt(0).thumb.imageShown && u.itemAt(2).thumb.imageShown
-    }, function() {
-      var d = panel.legacy.dressedRows, u = panel.legacy.undressedRows
-      var kinds = function(rows) { var out = []; for (var i = 0; i < rows.count; i++) out.push(rows.itemAt(i).thumb.kind); return out.join(",") }
-      check(kinds(d) === "preview,preview,plain", "dressed themes: a picture, a picture that is not a file, no picture and no palette: " + kinds(d))
-      check(kinds(u) === "palette,plain,preview", "themes not dressed: the palette, nothing, a picture: " + kinds(u))
-      check(d.itemAt(0).thumb.imageShown && !d.itemAt(1).thumb.imageShown && !d.itemAt(2).thumb.imageShown, "only the picture that is a file is shown")
-      check(d.itemAt(1).thumb.colours !== null && u.itemAt(0).thumb.colours.colors.length === 6, "the palette is under a picture that fails, and has its six colours")
-      check(u.itemAt(1).thumb.colours === null && u.itemAt(1).thumb.imageLoader.item === null, "a plain tile has no palette and loads no image")
     })
     step("the look cards come from the JSON", null, null, function() {
       var p = panel.picker
@@ -236,9 +231,14 @@ ShellRoot {
     action("extras on", function() { return panel.model.setExtra("switcher", true) }, ["omalook", "extras", "on", "switcher"])
 
     // what is typed or listed never becomes an option or a command
-    refused("a theme that starts with a dash", function() { return panel.model.dressTheme("-x") })
-    refused("a theme with a slash", function() { return panel.model.useTheme("a/b") })
-    refused("remove of a dotted name", function() { return panel.model.removeTheme(".hidden") })
+    var entry = function(key) { return panel.model.themes.filter(function(t) { return t.key === key })[0] }
+    var fake = function(more) { return Object.assign({ key: "x", source: "x", label: "X", useName: "", canDress: true, dressed: false, active: false, own: false, gone: false }, more) }
+    refused("a theme that starts with a dash", function() { return panel.model.useEntry(fake({ source: "-x" })) })
+    refused("a dressed theme with a slash", function() { return panel.model.useEntry(fake({ useName: "a/b", dressed: true })) })
+    refused("remove of a dotted name", function() { return panel.model.removeEntry(fake({ useName: ".hidden", dressed: true })) })
+    refused("remove of the theme in use", function() { return panel.model.removeEntry(entry("source:frost")) })
+    refused("remove of a look's own theme", function() { return panel.model.removeEntry(fake({ useName: "omadows", dressed: true, own: true })) })
+    refused("use of a theme that cannot be styled", function() { return panel.model.useEntry(entry("source:broken-theme")) })
     refused("a URL that is an option", function() { return panel.model.installTheme("--help") })
     refused("a URL with a space", function() { return panel.model.installTheme("https://x.invalid/y z") })
     refused("a URL with a newline", function() { return panel.model.installTheme("https://x.invalid/y\n--no-switch") })
@@ -246,32 +246,33 @@ ShellRoot {
     refused("an accent with a second option", function() { return panel.model.applyAccent("#e81123 --reset") })
     refused("a look with a space", function() { return panel.model.setLook("a b") })
     refused("an extra with a semicolon", function() { return panel.model.setExtra("x;y", true) })
-    refused("re-dress of a theme whose source is gone", function() { return panel.model.redress(panel.model.dressed[1]) })
-    action("a theme name full of shell syntax stays one argument", function() { return panel.model.dressTheme("$(touch pwned) ; `id` 'q'") }, ["omalook", "dress", "$(touch pwned) ; `id` 'q'"])
-    action("use", function() { return panel.model.useTheme("windows-nord") }, ["omarchy", "theme", "set", "windows-nord"])
-    action("re-dress", function() { return panel.model.redress(panel.model.dressed[0]) }, ["omalook", "dress", "frost"])
-    action("remove", function() { return panel.model.removeTheme("windows-nord") }, ["omalook", "dress", "--remove", "windows-nord"])
-    action("install", function() { return panel.model.installTheme("  https://github.com/erikrjohansson/omarchy-sleighride-theme  ") }, ["omalook", "dress", "--install", "https://github.com/erikrjohansson/omarchy-sleighride-theme"])
-    refused("a theme named like an option", function() { return panel.model.dressTheme("--all") })
-    action("dress one undressed theme", function() { return panel.model.dressTheme("zen") }, ["omalook", "dress", "zen"])
-    step("it was read again", null, null, function() {
-      var m = panel.model
-      check(m.undressed.map(function(r) { return r.name }).join(",") === "aether,broken-theme", "zen is dressed now: " + m.undressed.length + " left")
-      check(m.undressedReady === 1 && !m.canDressAll, "one theme is left to dress, so Dress all is hidden")
+    refused("refresh of a theme whose source is gone", function() { return panel.model.refreshEntry(entry("dressed:windows-sleighride")) })
+    refused("refresh of a theme that is not dressed", function() { return panel.model.refreshEntry(entry("source:zen")) })
+    action("a theme name full of shell syntax stays one argument", function() { return panel.model.useEntry(fake({ source: "$(touch pwned) ; `id` 'q'" })) }, ["omalook", "dress", "$(touch pwned) ; `id` 'q'", "--use"])
+    action("use a dressed theme", function() { return panel.model.useEntry(entry("source:nord")) }, ["omarchy", "theme", "set", "windows-nord"])
+    step("the theme in use changed", null, null, function() {
+      check(panel.model.status.activeTheme === "windows-nord" && entry("source:nord").active && !entry("source:frost").active, "Nord is the one in use now")
+      check(panel.footerLine.text === "Nord is in use", "the footer names it: " + panel.footerLine.text)
     })
-    refused("Dress all with one theme left", function() { return panel.model.dressAll() })
+    action("use a theme that is not dressed", function() { return panel.model.useEntry(entry("source:zen")) }, ["omalook", "dress", "zen", "--use"])
+    step("it is dressed and in use", null, null, function() {
+      check(entry("source:zen").dressed && entry("source:zen").active && !entry("source:nord").active, "Zen is dressed and in use")
+      check(panel.footerLine.text === "Zen is in use", "the footer names it: " + panel.footerLine.text)
+    })
+    action("refresh from the original", function() { return panel.model.refreshEntry(entry("source:frost")) }, ["omalook", "dress", "frost"])
+    action("remove", function() { return panel.model.removeEntry(entry("source:nord")) }, ["omalook", "dress", "--remove", "windows-nord"])
+    step("it was read again", null, null, function() { check(!entry("source:nord").dressed && entry("source:nord").useName === "", "Nord is not dressed any more") })
+    action("install", function() { return panel.model.installTheme("  https://github.com/erikrjohansson/omarchy-sleighride-theme  ") }, ["omalook", "dress", "--install", "https://github.com/erikrjohansson/omarchy-sleighride-theme"])
+    refused("a theme named like an option", function() { return panel.model.useEntry(fake({ source: "--all" })) })
     action("update the dressed themes", function() { return panel.model.refreshStale() }, ["omalook", "dress", "--refresh-stale"])
     step("the update was read again", null, null, function() { check(panel.model.staleCount === 0 && panel.model.dressed[0].sourceUpdated === false, "no dressed theme has an updated source") })
     refused("update with nothing to update", function() { return panel.model.refreshStale() })
-    step("two themes to dress again", function() { root.undress("zen") }, function() { return root.idle() }, function() {
-      check(panel.model.canDressAll, "Dress all is offered again")
+    step("some are new", function() { root.undress("aether") }, function() { return root.idle() }, function() { check(panel.model.newCount === 1, "one new theme: " + panel.model.newCount) })
+    action("get the new ones ready", function() { return panel.model.dressAll() }, ["omalook", "dress", "--all"])
+    step("it was read again", null, null, function() {
+      check(panel.model.newCount === 0, "none is new now: " + panel.model.newCount)
     })
-    grab("windows-undressed.png")
-    action("dress all", function() { return panel.model.dressAll() }, ["omalook", "dress", "--all"])
-    step("dress all was read again", null, null, function() {
-      var m = panel.model
-      check(m.undressed.map(function(r) { return r.name }).join(",") === "broken-theme" && m.undressedReady === 0 && !m.canDressAll, "only the theme that cannot be dressed is left: " + m.undressed.length)
-    })
+    refused("get them ready with none new", function() { return panel.model.dressAll() })
     action("accent", function() { return panel.model.applyAccent("E81123") }, ["omalook", "accent", "#e81123"])
     action("accent without #", function() { return panel.model.applyAccent("#00AAff") }, ["omalook", "accent", "#00aaff"])
     action("accent from the wallpaper", function() { return panel.model.accentFromWallpaper() }, ["omalook", "accent", "--from-wallpaper"])
@@ -295,20 +296,205 @@ ShellRoot {
   }
   FileView { id: undressFile; blockLoading: true; printErrors: false; atomicWrites: false }
 
-  // One theme that can be dressed, one that cannot: Dress all is not offered, and the button of a theme runs its own command.
+  // One new theme that can be styled, one that cannot: the bar of the Themes page says "1 new theme", and Get them ready runs --all.
   function one() {
     step("open", function() { panel.shown = true }, root.ready, function() {
       var m = panel.model
-      check(m.undressed.map(function(r) { return r.name }).join(",") === "aether,broken-theme", "aether and broken-theme are not dressed")
-      check(m.undressedReady === 1 && !m.canDressAll, "one can be dressed, Dress all is hidden")
-      check(m.undressed[1].canDress === false && m.undressed[1].reason.indexOf("colors.toml") >= 0, "the other one says why it cannot")
+      check(m.newCount === 1, "one new theme can be styled: " + m.newCount)
+      var blocked = m.themes.filter(function(t) { return t.key === "source:broken-theme" })[0]
+      check(blocked.blocked && !blocked.isNew && blocked.reason.indexOf("colors.toml") >= 0, "the other one says why it cannot")
     })
-    grab("undressed-one.png")
-    refused("Dress all with one theme", function() { return panel.model.dressAll() })
-    action("dress the one", function() { return panel.model.dressTheme("aether") }, ["omalook", "dress", "aether"])
-    step("it was read again", null, null, function() {
-      check(panel.model.undressed.map(function(r) { return r.name }).join(",") === "broken-theme" && panel.model.undressedReady === 0, "aether is dressed now")
+    step("the Themes page", function() { panel.themesLink.clicked() }, function() { return panel.pages.progress === 1 && panel.themesPage !== null }, function() {
+      var bar = panel.themesPage.newBar
+      check(bar.visible && panel.themesPage.newButton.visible, "the bar offers the new theme")
     })
+    grab("themes-one.png")
+    action("get it ready", function() { return panel.themesPage.model.dressAll() }, ["omalook", "dress", "--all"])
+    step("it was read again", null, null, function() { check(panel.model.newCount === 0 && !panel.themesPage.newBar.children[0].visible, "no theme is new now") })
+  }
+
+  // ---- the colours grid and the Themes page
+  function tileOf(grid, key) { var i = grid.indexOfKey(key); return i < 0 ? null : grid.tileAt(i) }
+  function keysOf(grid) { return grid.entries.map(function(e) { return e.key }).join(",") }
+  // A picture of the card with a tile's menu open over it: the menu is a popup in the window's overlay, which cannot be grabbed with the
+  // card, so the card is saved (NAME.png) and the menu beside it (NAME.menu-X-Y.png, X and Y where it sits); run.sh puts them
+  // together when ImageMagick is there.
+  function grabMenu(file, key) {
+    step("picture " + file, function() {
+      root.grabbed = false
+      if (root.outDir === "") { root.grabbed = true; return }
+      var base = root.outDir + "/" + file.replace(/\.png$/, root.suffix)
+      var tile = root.tileOf(panel.colourGrid, key)
+      var at = tile.menuBox.mapToItem(card, 0, 0)
+      card.grabToImage(function(result) {
+        result.saveToFile(base + ".png")
+        tile.menuBox.grabToImage(function(menu) { menu.saveToFile(base + ".menu-" + Math.round(at.x) + "-" + Math.round(at.y) + ".png"); root.grabbed = true })
+      })
+    }, function() { return root.grabbed })
+  }
+
+  // A look that cannot dress themes: the grid is its own Dark and Light, and there is no way into a Themes page.
+  function nodress() {
+    var g = panel.colourGrid
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(!panel.model.canDress && panel.model.themes.length === 0 && root.keysOf(g) === "own:dark,own:light", "its own two tiles only: " + root.keysOf(g))
+      check(g.visible && !panel.themesLink.visible, "no All themes")
+      check(!g.entries[0].active && !g.entries[1].active, "neither is marked: the theme in use (windows-frost) is not one of its own")
+    })
+    grab("nodress.png")
+  }
+
+  function colours() {
+    var g = panel.colourGrid
+    var tile = function(key) { return root.tileOf(g, key) }
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(root.keysOf(g) === "own:dark,own:light,source:frost,source:mine,source:nord,source:aether", "the look's own two, the theme in use, then the best of the others (6 at most): " + root.keysOf(g))
+      check(g.entries.length <= panel.mainTileMax && panel.model.themes.length === 9, "six tiles of nine themes")
+      check(g.entries[0].label === "Windows 11 Dark" && g.entries[1].label === "Windows 11 Light", "own tiles are named for the look: " + g.entries[0].label)
+      check(!tile("own:dark").selected && tile("source:frost").selected && !tile("source:mine").selected, "only the theme in use is marked")
+      check(panel.themesLink.text === "All themes (9)  ›", "the way in to all of them: " + panel.themesLink.text)
+      check(root.rect(g, panel).y < root.rect(panel.themesLink, panel).y, "the link is under the grid")
+    })
+    step("the pictures", null, function() { return tile("source:frost").thumb.imageShown }, function() {
+      check(tile("own:dark").thumb.kind === "palette" && tile("own:dark").thumb.colours.background === "#202020" && tile("own:light").thumb.colours.background === "#f3f3f3", "own tiles are drawn from their palettes")
+      check(tile("source:frost").thumb.kind === "preview" && tile("source:frost").thumb.imageShown, "a preview inside the theme folders is loaded")
+      var mine = tile("source:mine")
+      check(mine.thumb.path === "" && mine.thumb.kind === "palette" && mine.thumb.imageLoader.item === null && !mine.thumb.imageShown, "a preview outside the theme folders is not loaded: the palette tile shows")
+      check(tile("source:aether").thumb.kind === "palette", "no picture: the palette")
+    })
+    step("which preview paths are allowed", null, null, function() {
+      var roots = ["/h/.config/omarchy/themes", "/usr/share/omarchy/themes/"]
+      var ok = function(p) { return Validate.themePreviewPath(p, roots) !== "" }
+      check(ok("/h/.config/omarchy/themes/nord/preview.png") && ok("/usr/share/omarchy/themes/nord/preview.webp"), "a picture inside either folder is allowed")
+      check(!ok("/etc/passwd.png") && !ok("/h/.config/omarchy/themes-evil/x/preview.png") && !ok("/h/.config/omarchy/other/preview.png"), "a picture elsewhere is not, nor a folder that only starts like one")
+      check(!ok("/h/.config/omarchy/themes/../../secret.png") && !ok("/h/.config/omarchy/themes/nord/preview.svg") && !ok("themes/nord/preview.png") && !ok(null), "no .., no other type, no relative path")
+      check(Validate.themePreviewPath("/h/.config/omarchy/themes/a/preview.png", []) === "" && Validate.themePreviewPath("/h/.config/omarchy/themes/a/preview.png", ["/"]) === "", "no folder, or the whole disk, allows nothing")
+    })
+    step("the badges and the menus", null, null, function() {
+      check(tile("source:aether").entry.isNew && !tile("source:nord").entry.isNew, "aether is new: yours, not styled")
+      check(tile("source:frost").entry.stale && !tile("source:nord").entry.stale, "the original of frost changed")
+      check(tile("source:mine").hasMenu && tile("source:nord").hasMenu && !tile("source:frost").hasMenu && !tile("own:dark").hasMenu && !tile("source:aether").hasMenu, "a menu on the dressed themes that are not in use, none on the others")
+      check(tile("source:frost").tipText.indexOf("The original changed") >= 0 && tile("source:aether").tipText === "Styled for Windows 11 when you use it" && tile("own:dark").tipText === "The look's own colours", "the tooltips: " + tile("source:aether").tipText)
+    })
+    grab("colours.png")
+    step("the grid has the keyboard at the theme in use", function() { g.forceActiveFocus() }, null, function() {
+      check(g.activeFocus && g.cursorKey === "source:frost" && tile("source:frost").hasCursor && !tile("own:dark").hasCursor, "the cursor starts on the theme in use: " + g.cursorKey)
+    })
+    step("Right, Right: Nord", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right) }, null, function() { check(g.cursorKey === "source:nord", "Right, Right: " + g.cursorKey) })
+    step("Right stops at the last tile", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right) }, null, function() { check(g.cursorKey === "source:aether", "stops at the last: " + g.cursorKey) })
+    step("Up and Down move a row", function() { kt.keyClick(Qt.Key_Up) }, null, function() { check(g.cursorKey === "source:frost", "Up: " + g.cursorKey) })
+    step("Down, and j and k", function() { kt.keyClick(Qt.Key_Down); kt.keyClick("k"); kt.keyClick("j") }, null, function() { check(g.cursorKey === "source:aether", "Down, k, j: " + g.cursorKey) })
+    step("Home and End", function() { kt.keyClick(Qt.Key_Home) }, null, function() { check(g.cursorKey === "own:dark", "Home") })
+    step("Enter on a tile in use does nothing", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Return) }, null, function() { check(g.cursorKey === "source:frost" && root.calls().length === 0, "asks nothing, runs nothing") })
+    step("Tab leaves the grid in one press", function() { kt.keyClick(Qt.Key_Tab) }, null, function() { check(!g.activeFocus, "the next stop is not another tile") })
+    step("Shift+Tab comes back", function() { kt.keyClick(Qt.Key_Backtab) }, null, function() { check(g.activeFocus && g.cursorKey === "source:frost", "back on the grid at the same tile") })
+    step("Space on Mine uses it", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Space) }, function() { return panel.model.acting }, null)
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(root.last() === JSON.stringify(["omarchy", "theme", "set", "windows-mine"]), "it ran omarchy theme set windows-mine: " + root.last())
+      check(tile("source:mine").selected && !tile("source:frost").selected && panel.footerLine.text === "Mine is in use", "Mine is in use: " + panel.footerLine.text)
+      check(g.activeFocus && g.cursorKey === "source:mine", "the keyboard is back on the grid, on Mine: " + g.cursorKey)
+      check(root.keysOf(g) === "own:dark,own:light,source:mine,source:frost,source:nord,source:aether", "the theme in use leads the others: " + root.keysOf(g))
+    })
+    step("a click on the own Dark tile uses it", function() { tile("own:dark").activated() }, function() { return panel.model.acting }, null)
+    step("it ends too", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(root.last() === JSON.stringify(["omarchy", "theme", "set", "omadows"]), "it ran omarchy theme set omadows: " + root.last())
+      check(tile("own:dark").selected && g.entries.filter(function(e) { return e.active }).length === 1, "the own Dark tile is marked, and no other (the status names omadows)")
+    })
+    // the ⋯ menu, with the keyboard
+    step("Menu on Nord", function() { g.cursorKey = "source:nord"; g.forceActiveFocus(); kt.keyClick(Qt.Key_Menu) }, function() { return tile("source:nord").menu.opened }, function() {
+      check(tile("source:nord").menu.opened && tile("source:nord").menuRows.length === 3, "the ⋯ menu is open, with Use, Refresh and Remove")
+      check(tile("source:nord").menuRows.map(function(r) { return r.text }).join("|") === "Use|Refresh from the original|Remove…", "its rows: " + tile("source:nord").menuRows.map(function(r) { return r.text }).join("|"))
+    })
+    root.grabMenu("colours-menu.png", "source:nord")
+    step("Escape closes the menu only", function() { kt.keyClick(Qt.Key_Escape) }, function() { return !tile("source:nord").menu.opened }, function() {
+      check(root.closed === 0 && !panel.pages.drilled && root.calls().length === 2, "the menu closed; the card stayed, nothing ran")
+    })
+    step("Shift+F10, Down, Down, Enter: Remove…", function() { g.forceActiveFocus(); kt.keyClick(Qt.Key_F10, Qt.ShiftModifier) }, function() { return tile("source:nord").menu.opened }, null)
+    step("Down, Down, Enter", function() { kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Return) }, function() { return panel.confirmRemove !== "" && g.box.settled }, function() {
+      check(panel.confirmRemove === "source:nord" && g.box.open, "Nord is asked about")
+      check(g.box.title === "Remove the Windows 11 copy of Nord?" && g.box.body === "The original stays installed.", "the question: " + g.box.title)
+      check(root.calls().length === 2, "nothing ran yet")
+    })
+    grab("colours-confirm.png")
+    step("Escape closes the question", function() { check(panel.closeOne() === "question", "Escape closed the question") }, null, function() { check(panel.confirmRemove === "" && !g.box.open && root.calls().length === 2, "closed, nothing ran") })
+    step("ask again, and go ahead", function() { g.removeAsked("source:nord") }, function() { return g.box.settled && g.box.open }, null)
+    action("remove", function() { g.box.primary.clicked(); return true }, ["omalook", "dress", "--remove", "windows-nord"])
+    step("Nord is not dressed now", null, null, function() { check(!root.tileOf(g, "source:nord") || !root.tileOf(g, "source:nord").entry.dressed, "Nord has no copy any more") })
+    step("Refresh from the original", function() { g.cursorKey = "source:mine"; g.forceActiveFocus(); tile("source:mine").menuAction("refresh") }, function() { return panel.model.acting }, null)
+    step("it ended", null, root.idle, function() { check(root.last() === JSON.stringify(["omalook", "dress", "frost"]) || root.last() === JSON.stringify(["omalook", "dress", "mine"]), "refresh ran omalook dress SOURCE: " + root.last()) })
+    step("the way in to all themes", function() { panel.themesLink.forceActiveFocus(); kt.keyClick(Qt.Key_Return) }, function() { return panel.pages.progress === 1 }, function() { check(panel.pages.drilled && panel.themesPage !== null, "Enter on All themes opens the page") })
+  }
+
+  function themesPage() {
+    var kind = root.kind
+    var page = function() { return panel.themesPage }
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("the Themes page", function() { panel.themesLink.clicked() }, function() { return panel.pages.progress === 1 && panel.themesPage !== null }, function() {
+      check(panel.pages.drilled && page().filterField.activeFocus, "the page is open and the filter has the keyboard")
+      check(page().findMoreButton.visible && panel.findMoreUrl.toString() === "https://omarchy.org/themes/", "Find more goes to omarchy.org/themes")
+    })
+    if (kind === "themes0") {
+      step("nothing to show", null, null, function() {
+        check(page().emptyNote.visible && page().emptyNote.text.indexOf("No themes yet") === 0, "the empty page says so: " + page().emptyNote.text)
+        check(!page().yoursGrid.visible && !page().omarchyGrid.visible && !page().newBar.visible, "no grid, no bar")
+        check(page().addButton.visible && page().urlField.visible, "the link field is still there")
+      })
+      root.grab("themes0.png")
+      return
+    }
+    if (kind === "themes30") {
+      step("a long list", null, null, function() {
+        check(page().yourEntries.length + page().omarchyEntries.length === 33, "thirty-three themes: " + (page().yourEntries.length + page().omarchyEntries.length))
+        check(page().scroller.contentHeight > 1000, "the page is long: " + page().scroller.contentHeight)
+      })
+      root.grab("themes30.png")
+      step("End in the last grid shows its last tile", function() { page().omarchyGrid.forceActiveFocus(); kt.keyClick(Qt.Key_End) }, function() { return Date.now() - root.since > 400 }, function() {
+        var f = page().scroller, c = root.rect(page().omarchyGrid.tileAt(page().omarchyGrid.entries.length - 1), f.contentItem)
+        check(c.y + c.h <= f.contentY + f.height + 1 && c.y >= f.contentY - 1, "the last tile is in view (" + Math.round(c.y) + ".." + Math.round(c.y + c.h) + " in " + Math.round(f.contentY) + ".." + Math.round(f.contentY + f.height) + ")")
+      })
+      return
+    }
+    step("sections, bar and tiles", null, function() { return root.tileOf(page().omarchyGrid, "source:frost").thumb.imageShown }, function() {
+      check(root.keysOf(page().yoursGrid) === "source:mine,source:aether,source:zen,dressed:windows-sleighride,source:broken-theme", "your themes: dressed, then new, then the one whose original is gone, then the one that cannot be used: " + root.keysOf(page().yoursGrid))
+      check(root.keysOf(page().omarchyGrid) === "source:frost,source:nord,source:rose-pine,source:tokyo-night", "Omarchy's: the one in use first: " + root.keysOf(page().omarchyGrid))
+      check(page().newBar.visible && page().newButton.visible && page().refreshButton.visible, "the bar: new themes, and changed ones")
+      var zen = root.tileOf(page().yoursGrid, "source:zen"), mine = root.tileOf(page().yoursGrid, "source:mine"), gone = root.tileOf(page().yoursGrid, "dressed:windows-sleighride")
+      check(zen.thumb.kind === "preview" && zen.thumb.imageShown, "a preview in the theme folders is shown")
+      check(mine.thumb.kind === "palette" && mine.thumb.imageLoader.item === null, "a preview outside them is not loaded (the palette instead)")
+      check(gone.thumb.kind === "preview" && !gone.thumb.imageShown && gone.thumb.colours !== null && gone.entry.gone && gone.warned, "a picture that is not there: the palette stays, and the tile is marked: the original is gone")
+      var blocked = root.tileOf(page().yoursGrid, "source:broken-theme")
+      check(blocked.blocked && blocked.opacity < 1 && blocked.tipText.indexOf("Can't be used: broken-theme has no colors.toml") >= 0, "a theme that cannot be used is dimmed and says why: " + blocked.tipText)
+      check(page().newButton.text === "Get them ready" && root.tileOf(page().yoursGrid, "source:aether").entry.isNew, "NEW on the themes of yours not styled yet")
+    })
+    root.grab("themes.png")
+    step("type in the filter", function() { kt.keyClick("n"); kt.keyClick("o") }, null, function() {
+      check(page().filterField.text === "no" && root.keysOf(page().omarchyGrid) === "source:nord" && !page().yoursGrid.visible, "\"no\" keeps Nord alone: " + root.keysOf(page().omarchyGrid))
+    })
+    root.grab("themes-filter.png")
+    step("a filter that matches nothing", function() { page().filterField.text = "zzz" }, null, function() {
+      check(page().emptyNote.visible && page().emptyNote.text === "No theme matches “zzz”." && !page().omarchyGrid.visible, "it says so: " + page().emptyNote.text)
+    })
+    step("clear it", function() { page().filterField.text = "" }, null, function() { check(page().yoursGrid.visible && page().omarchyGrid.entries.length === 4, "everything is back") })
+    step("Down from the filter goes to the first grid", function() { page().filterField.forceActiveFocus(); kt.keyClick(Qt.Key_Down) }, null, function() { check(page().yoursGrid.activeFocus, "the first tile of your themes has the keyboard") })
+    step("Right x3 and Enter use Sleighride, which is dressed", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Return) }, function() { return panel.model.acting }, null)
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(root.last() === JSON.stringify(["omarchy", "theme", "set", "windows-sleighride"]), "it ran omarchy theme set windows-sleighride: " + root.last())
+      check(page().yoursGrid.activeFocus && page().yoursGrid.cursorKey === "dressed:windows-sleighride", "the keyboard is back on that tile: " + page().yoursGrid.cursorKey)
+    })
+    step("Tab leaves the grid", function() { kt.keyClick(Qt.Key_Tab) }, null, function() { check(!page().yoursGrid.activeFocus, "one Tab") })
+    action("use a theme that is not dressed (a click)", function() { root.tileOf(page().yoursGrid, "source:zen").activated(); return true }, ["omalook", "dress", "zen", "--use"])
+    action("Get them ready", function() { page().newButton.clicked(); return true }, ["omalook", "dress", "--all"])
+    action("Refresh the changed ones", function() { page().refreshButton.clicked(); return true }, ["omalook", "dress", "--refresh-stale"])
+    step("the bar is gone", null, null, function() { check(!page().newBar.visible, "nothing is new or changed any more") })
+    step("a link that is no link", function() { page().urlField.text = "not a url" }, null, function() { check(!page().addButton.enabled, "Add is off") })
+    action("Add from a link", function() { page().urlField.text = "https://github.com/erikrjohansson/omarchy-sleighride-theme"; page().addButton.clicked(); return true }, ["omalook", "dress", "--install", "https://github.com/erikrjohansson/omarchy-sleighride-theme"])
+    step("Remove… on the page", function() { var t = root.tileOf(page().omarchyGrid, "source:nord"); t.menuAction("remove") }, function() { return panel.confirmRemove !== "" }, function() {
+      check(panel.confirmRemove === "source:nord" && page().omarchyGrid.box.open, "the question opens under Omarchy's themes")
+    })
+    step("Escape closes the question, then the page", function() { check(panel.closeOne() === "question", "the question first") }, null, function() {
+      check(panel.closeOne() === "page", "then the page")
+    })
+    step("back on the main page", null, function() { return panel.pages.progress === 0 }, function() { check(!panel.pages.drilled && panel.themesLink.activeFocus, "the keyboard is on All themes") })
   }
 
   function macos() {

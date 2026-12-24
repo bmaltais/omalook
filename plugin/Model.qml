@@ -37,14 +37,14 @@ Item {
   readonly property bool canDress: lookInstalled && lookInfo.dress === true
   readonly property bool canAccent: canDress && lookInfo.accent === true
 
-  // Themes the user installed (the Omarchy marketplace, `omarchy theme install`) that are not dressed yet.
-  readonly property var undressed: available.filter(function(r) { return r.origin === "user" && !r.dressed })
-  // Dress all only does the ones that can be dressed, and is worth a button when it saves a click.
-  readonly property int undressedReady: undressed.filter(function(r) { return r.canDress }).length
-  readonly property bool canDressAll: undressedReady >= 2
-  // Omarchy's own themes (and the packaged ones) that are not dressed yet: the "Dress a theme you have" list.
-  readonly property var installable: available.filter(function(r) { return r.origin !== "user" && !r.dressed && r.canDress })
-    .map(function(r) { return r.name }).sort()
+  // The themes of a look that dresses them, one entry per source theme (see Validate.themeEntries); [] for a look that does not.
+  readonly property var themes: canDress ? Validate.themeEntries(available, dressed, status ? status.activeTheme : "") : []
+  // Themes of yours that are not dressed yet and can be: what `dress --all` styles.
+  readonly property int newCount: themes.filter(function(e) { return e.isNew }).length
+  // The folders a theme's preview picture may be in (omalook gives the real path of the file; a picture anywhere else is not loaded).
+  readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || (homeDir + "/.local/share/omarchy")
+  readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") || (homeDir + "/.config")
+  readonly property var themeRoots: [configDir + "/omarchy/themes", omarchyPath + "/themes"]
   // Dressed themes whose source theme changed since.
   readonly property int staleCount: dressed.filter(function(r) { return r.sourceUpdated === true }).length
 
@@ -329,14 +329,9 @@ Item {
     return act(on ? "extraOn" : "extraOff", name, ["omalook", "extras", on ? "on" : "off", name])
   }
 
-  function dressTheme(name) {
-    if (Validate.themeName(name) === "") return false
-    return act("dress", name, ["omalook", "dress", name])
-  }
-
-  // Dress every theme the user installed that is not dressed yet (the panel shows the button when there are two or more).
+  // Style the themes of yours that are not styled yet (the panel shows the button when there are any).
   function dressAll() {
-    if (!canDressAll) return false
+    if (newCount === 0) return false
     return act("dressAll", "", ["omalook", "dress", "--all"])
   }
 
@@ -346,21 +341,28 @@ Item {
     return act("refreshStale", "", ["omalook", "dress", "--refresh-stale"])
   }
 
+  // The three things a tile does. `entry` is a tile's entry (Validate.themeEntries, or one of the look's own themes); the
+  // activity's `arg` is the name to show ("Nord is in use"), and the command gets the folder names.
+  // Use: a dressed theme is set; one that is not dressed yet is dressed and set in one command.
+  function useEntry(entry) {
+    if (!entry) return false
+    if (entry.useName !== "") {
+      if (Validate.themeName(entry.useName) === "") return false
+      return act("use", entry.label, ["omarchy", "theme", "set", entry.useName])
+    }
+    if (entry.canDress !== true || Validate.themeName(entry.source) === "") return false
+    return act("use", entry.label, ["omalook", "dress", entry.source, "--use"])
+  }
+
   // Dress it again from the theme it was made from.
-  function redress(record) {
-    if (!record || !record.sourceInstalled || typeof record.source !== "string") return false
-    if (Validate.themeName(record.source) === "") return false
-    return act("redress", record.name, ["omalook", "dress", record.source])
+  function refreshEntry(entry) {
+    if (!entry || !entry.dressed || entry.gone || Validate.themeName(entry.source) === "") return false
+    return act("redress", entry.label, ["omalook", "dress", entry.source])
   }
 
-  function useTheme(name) {
-    if (Validate.themeName(name) === "") return false
-    return act("use", name, ["omarchy", "theme", "set", name])
-  }
-
-  function removeTheme(name) {
-    if (Validate.themeName(name) === "") return false
-    return act("remove", name, ["omalook", "dress", "--remove", name])
+  function removeEntry(entry) {
+    if (!entry || !entry.dressed || entry.active || entry.own || Validate.themeName(entry.useName) === "") return false
+    return act("remove", entry.label, ["omalook", "dress", "--remove", entry.useName])
   }
 
   function installTheme(url) {

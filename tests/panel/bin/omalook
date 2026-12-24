@@ -29,10 +29,13 @@ case "$1" in
     # dress NAME, --all and --refresh-stale change what --available and --list say, the way ./dress would
     avail() { jq "$@" "$state/available.json" >"$state/available.new" && mv "$state/available.new" "$state/available.json"; }
     case "${2:-}" in
-      --all) avail 'map(if .origin == "user" and .canDress then .dressed = true else . end)' ;;
+      --all) avail 'map(if .origin == "user" and .canDress and (.dressed | not) then .dressed = true | .dressedAs = ("windows-" + .name) else . end)' ;;
       --refresh-stale) jq 'map(.sourceUpdated = false)' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json" ;;
+      --remove) avail --arg n "${3:-}" 'map(if .dressedAs == $n then .dressed = false | .dressedAs = null else . end)' ;;
       -*) ;;
-      *) avail --arg n "${2:-}" 'map(if .name == $n then .dressed = true else . end)' ;;
+      # dress NAME [--use]: dressed as windows-NAME, and with --use it is the theme in use as well
+      *) avail --arg n "${2:-}" 'map(if .name == $n then .dressed = true | .dressedAs = ("windows-" + $n) else . end)'
+         [[ ${3:-} != --use ]] || omarchy theme set "windows-$2" --quiet ;;
     esac ;;
   set) edit --arg l "$2" '.look = $l | .looks |= map(if .name == $l then .installState = "installed" else . end)' ;;
 esac

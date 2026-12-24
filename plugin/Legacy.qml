@@ -5,10 +5,10 @@ import qs.Commons as Commons
 import qs.Ui
 import "Validate.js" as Validate
 
-// What the panel did before its redesign, kept as it was until steps 3 to 5 replace each block with its new page:
+// What the panel did before its redesign, kept as it was until steps 4 and 5 replace each block with its new page:
 //   Extras of the look  -> step 5, the Extras page
-//   Themes              -> step 3, the Colours grid and the Themes page
 //   Accent colour       -> step 4, the accent row
+// (The Themes list is gone: the Colours grid and the Themes page, ThemeGrid and ThemesPage, replace it.)
 // It shows what Model read and calls Model's actions, exactly as the old card did.
 Item {
   id: root
@@ -20,29 +20,11 @@ Item {
   readonly property color warn: Commons.Color.urgent
   readonly property bool busy: model.busy
 
-  // the rows of the two theme lists (the tests read each row's thumb)
-  readonly property alias undressedRows: undressedRepeater
-  readonly property alias dressedRows: dressedRepeater
-
-  property string confirmRemove: ""
-  property string pickedTheme: ""
-
   implicitHeight: column.implicitHeight
 
   function lookTitle(info) { return info.title !== "" ? info.title : info.name }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
-
-  Connections {
-    target: root.model
-    function onActivityChanged() { root.confirmRemove = "" }
-    function onInstallableChanged() {
-      if (root.model.installable.indexOf(root.pickedTheme) < 0) root.pickedTheme = root.model.installable.length > 0 ? root.model.installable[0] : ""
-    }
-  }
-  Component.onCompleted: model.installableChanged()
-
-  readonly property real thumbGap: Style.space(10)
 
   // ---- small parts
   component Note: Text {
@@ -66,14 +48,6 @@ Item {
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
-  }
-
-  component SubTitle: Text {
-    textFormat: Text.PlainText
-    color: root.foreground
-    font.family: root.fontFamily
-    font.pixelSize: Style.font.bodySmall
-    font.bold: true
   }
 
   component ActionButton: Button {
@@ -122,126 +96,6 @@ Item {
           titleSize: Style.font.bodySmall
           descriptionSize: Style.font.caption
           onClicked: root.model.setExtra(modelData.name, !checked)
-        }
-      }
-
-      // ---- 3 and 4 need a look that dresses themes
-      SectionTitle { visible: root.model.loaded && !Validate.isStock(root.model.status.look) && !root.model.canDress; text: strings.t("themes.header") }
-      Note {
-        visible: root.model.loaded && !Validate.isStock(root.model.status.look) && !root.model.canDress
-        text: strings.t("themes.unsupported")
-      }
-
-      SectionTitle { visible: root.model.canDress; text: strings.t("themes.header") }
-      Note { visible: root.model.canDress; text: strings.t("themes.marketplaceHint") }
-
-      // themes that arrived raw: installed from the marketplace, set but not dressed
-      Column {
-        visible: root.model.canDress && root.model.undressed.length > 0
-        width: parent.width
-        spacing: Style.space(6)
-        SubTitle { text: strings.t("themes.undressedTitle") }
-        Repeater {
-          id: undressedRepeater
-          model: root.model.canDress ? root.model.undressed : []
-          delegate: UndressedRow {
-            required property var modelData
-            width: column.width
-            record: modelData
-          }
-        }
-        ActionButton {
-          visible: root.model.canDressAll
-          text: strings.t("themes.dressAll")
-          enabled: !root.busy
-          onClicked: root.model.dressAll()
-        }
-      }
-
-      Column {
-        visible: root.model.canDress
-        width: parent.width
-        spacing: Style.space(6)
-        SubTitle { text: strings.t("themes.dressedTitle") }
-        ActionButton {
-          visible: root.model.staleCount > 0
-          text: strings.tn("themes.updateAll", root.model.staleCount).arg(Commons.I18n.formatNumber(root.model.staleCount))
-          enabled: !root.busy
-          onClicked: root.model.refreshStale()
-        }
-        Note { visible: root.model.dressed.length === 0; text: strings.t("themes.empty") }
-      }
-      Repeater {
-        id: dressedRepeater
-        model: root.model.canDress ? root.model.dressed : []
-        delegate: ThemeRow {
-          required property var modelData
-          width: column.width
-          record: modelData
-        }
-      }
-
-      // install from a URL
-      Column {
-        visible: root.model.canDress
-        width: parent.width
-        spacing: Style.space(6)
-        SubTitle { text: strings.t("themes.installTitle") }
-        Row {
-          width: parent.width
-          spacing: Style.space(6)
-          TextField {
-            id: urlField
-            width: parent.width - installButton.width - parent.spacing
-            placeholderText: strings.t("themes.urlPlaceholder")
-            foreground: root.foreground
-            font.pixelSize: Style.font.bodySmall
-            enabled: !root.busy
-            maximumLength: 500
-            onAccepted: installButton.clicked()
-          }
-          ActionButton {
-            id: installButton
-            text: strings.t("themes.install")
-            enabled: !root.busy && Validate.gitUrl(urlField.text) !== ""
-            onClicked: if (root.model.installTheme(urlField.text)) urlField.text = ""
-          }
-        }
-        Note {
-          visible: urlField.text.trim() !== "" && Validate.gitUrl(urlField.text) === ""
-          text: strings.t("themes.urlInvalid")
-          color: root.warn
-        }
-        Note { text: strings.t("themes.installHint") }
-      }
-
-      // dress a theme that is installed already
-      Column {
-        visible: root.model.canDress
-        width: parent.width
-        spacing: Style.space(6)
-        SubTitle { text: strings.t("themes.dressTitle") }
-        Note { visible: root.model.installable.length === 0; text: strings.t("themes.dressNone") }
-        Row {
-          visible: root.model.installable.length > 0
-          width: parent.width
-          spacing: Style.space(6)
-          Dropdown {
-            width: parent.width - dressButton.width - parent.spacing
-            showLabel: false
-            options: root.model.installable
-            value: root.pickedTheme
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            enabled: !root.busy
-            onChanged: function(v) { root.pickedTheme = v }
-          }
-          ActionButton {
-            id: dressButton
-            text: strings.t("themes.dress")
-            enabled: !root.busy && root.pickedTheme !== ""
-            onClicked: root.model.dressTheme(root.pickedTheme)
-          }
         }
       }
 
@@ -343,143 +197,4 @@ Item {
         }
       }
     }
-
-  // One theme that is installed and not dressed: its picture, its name and mode, the button, or why it cannot be dressed.
-  component UndressedRow: Item {
-    id: undressedRow
-    property var record: ({})
-    readonly property bool blocked: record.canDress === false
-    readonly property alias thumb: thumbnail
-    implicitHeight: Math.max(thumbnail.height, body.height)
-
-    ThemeThumb {
-      id: thumbnail
-      preview: undressedRow.record.preview
-      colourSet: undressedRow.record.palette
-    }
-    Column {
-      id: body
-      x: thumbnail.width + root.thumbGap
-      width: parent.width - x
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Item {
-        width: parent.width
-        height: Math.max(label.implicitHeight, dressNow.implicitHeight)
-        Text {
-          id: label
-          anchors.left: parent.left
-          anchors.right: dressNow.left
-          anchors.rightMargin: Style.space(8)
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          text: undressedRow.record.name + (undressedRow.record.mode ? " · " + undressedRow.record.mode : "")
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
-        }
-        ActionButton {
-          id: dressNow
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          text: strings.t("themes.dress")
-          enabled: !root.busy && !undressedRow.blocked
-          onClicked: root.model.dressTheme(undressedRow.record.name)
-        }
-      }
-      Note {
-        visible: undressedRow.blocked
-        text: undressedRow.record.reason ? String(undressedRow.record.reason) : strings.t("themes.cannotDress")
-        color: root.warn
-        maximumLineCount: 3
-        elide: Text.ElideRight
-      }
-    }
-  }
-
-  // One dressed theme: what it is made from, what is wrong with it, and what can be done.
-  component ThemeRow: Item {
-    id: themeRow
-    property var record: ({})
-    readonly property bool removing: root.confirmRemove === record.name
-    readonly property alias thumb: thumbnail
-    implicitHeight: Math.max(thumbnail.height, body.height)
-
-    ThemeThumb {
-      id: thumbnail
-      preview: themeRow.record.preview
-      colourSet: themeRow.record.palette
-    }
-    Column {
-      id: body
-      x: thumbnail.width + root.thumbGap
-      width: parent.width - x
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(3)
-
-      Row {
-        spacing: Style.space(8)
-        Text {
-          textFormat: Text.PlainText
-          text: themeRow.record.name
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
-        }
-        Text {
-          visible: themeRow.record.active === true
-          textFormat: Text.PlainText
-          text: strings.t("themes.active")
-          color: Commons.Color.accent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-      }
-      Note {
-        text: (themeRow.record.source ? strings.t("themes.from").arg(themeRow.record.source) : strings.t("themes.fromUnknown"))
-          + (themeRow.record.mode ? " · " + themeRow.record.mode : "")
-      }
-      Note { visible: themeRow.record.sourceUpdated === true; text: strings.t("themes.warnUpdated"); color: root.warn }
-      Note { visible: themeRow.record.sourceInstalled === false; text: strings.t("themes.warnGone"); color: root.warn }
-      Note {
-        visible: themeRow.record.brokenLinks > 0
-        text: strings.tn("themes.warnLinks", themeRow.record.brokenLinks).arg(Commons.I18n.formatNumber(themeRow.record.brokenLinks))
-        color: root.warn
-      }
-      Note { visible: themeRow.record.modulesStale === true; text: strings.t("themes.warnStale"); color: root.warn }
-      Row {
-        spacing: Style.space(6)
-        visible: !themeRow.removing
-        ActionButton {
-          text: strings.t("themes.use")
-          enabled: !root.busy && themeRow.record.active !== true
-          onClicked: root.model.useTheme(themeRow.record.name)
-        }
-        ActionButton {
-          text: strings.t("themes.redress")
-          enabled: !root.busy && themeRow.record.sourceInstalled === true
-          onClicked: root.model.redress(themeRow.record)
-        }
-        ActionButton {
-          text: strings.t("themes.remove")
-          enabled: !root.busy && themeRow.record.active !== true
-          onClicked: root.confirmRemove = themeRow.record.name
-        }
-      }
-      Row {
-        spacing: Style.space(6)
-        visible: themeRow.removing
-        ActionButton {
-          text: strings.t("themes.removeYes")
-          enabled: !root.busy
-          onClicked: root.model.removeTheme(themeRow.record.name)
-        }
-        ActionButton { text: strings.t("look.cancel"); onClicked: root.confirmRemove = "" }
-      }
-    }
-  }
 }

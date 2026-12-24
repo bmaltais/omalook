@@ -12,6 +12,7 @@ Item {
   property Component drillIn: null            // the drill-in page; it stays loaded for the slide out
   property bool drilled: false                // true from push() to pop()
   property real mainImplicitHeight: 0         // the height the main page wants
+  readonly property Item drillPage: drillLoader.item   // the page drilled into, once loaded
   readonly property real drillImplicitHeight: drillLoader.item ? drillLoader.item.implicitHeight : 0
   readonly property real slide: Style.spacing.huge + Style.spacing.md   // 24 at the default scale
   // 0 shows the main page, 1 the drill-in page
