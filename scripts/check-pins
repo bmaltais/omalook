@@ -1,0 +1,30 @@
+#!/bin/bash
+# scripts/check-pins [LOOKS-DIR [REPO-DIR...]]: each look's repo that sits on this machine must hold the pinned commit, and the
+# omalook.json there at that commit must be the look's entry (what scripts/pin writes). A repo that is not on this machine is
+# skipped; a repo that is here without the pinned commit FAILS (fetch it: `git -C REPO fetch`), since it cannot be checked.
+# Default LOOKS-DIR is looks/, default repos are ~/github/omadows and ~/github/omatosh. Exit 1 on any failure.
+set -u
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+looks=${1:-$root/looks}
+(($# > 1)) && shift
+repos=("$@")
+((${#repos[@]})) || repos=("$HOME/github/omadows" "$HOME/github/omatosh")
+failed=0
+fail() { echo "FAIL: $*"; failed=1; }
+
+for f in "$looks"/*.json; do
+  [[ -e $f ]] || continue
+  name=$(basename "$f" .json)
+  commit=$(jq -r '.source.commit // ""' "$f")
+  for repo in "${repos[@]}"; do
+    [[ $(basename "$repo") == "$(jq -r '.source.git // "" | sub("\\.git$"; "") | split("/") | last' "$f")" ]] || continue
+    git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || continue
+    if ! git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null; then
+      fail "$name: the pin $commit is not in $repo, so its omalook.json cannot be checked (git -C $repo fetch)"
+      continue
+    fi
+    diff <(git -C "$repo" show "$commit:omalook.json" 2>/dev/null | jq -S .) <(jq -S 'del(.source.commit)' "$f") >/dev/null ||
+      fail "$name: $f differs from omalook.json of $repo at the pinned commit (scripts/pin $name $repo)"
+  done
+done
+exit "$failed"

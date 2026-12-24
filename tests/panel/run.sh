@@ -198,6 +198,7 @@ run_scenario timeout windows.status.json
 run_scenario finished windows.status.json
 run_scenario interrupted windows.status.json
 run_scenario old windows.status.json
+run_scenario reread windows.status.json
 for name in scale1 scale4 scale9 scroll9; do run_scenario "$name" "$fix/$name.status.json"; done
 
 # every string the panel uses is in en.json, and every string in en.json is used

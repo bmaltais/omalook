@@ -132,6 +132,7 @@ ShellRoot {
     else if (scenario === "finished") finished()
     else if (scenario === "interrupted") interrupted()
     else if (scenario === "old") old()
+    else if (scenario === "reread") reread()
     else if (scenario.indexOf("scale") === 0 || scenario === "scroll9") scale()
   }
 
@@ -325,6 +326,44 @@ ShellRoot {
     })
     grab("macos.png")
   }
+
+  // A status read gives the picker new entries every time; the cards must stay the same cards (their hover and picture are not lost),
+  // and still show what changed.
+  function reread() {
+    var cards = []
+    var same = function() { for (var i = 0; i < cards.length; i++) if (panel.picker.cardAt(i) !== cards[i]) return false; return panel.picker.grid.children.length >= cards.length }
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      for (var i = 0; i < panel.picker.entries.length; i++) cards.push(panel.picker.cardAt(i))
+      check(cards.length === 3 && cards[0] && cards[1] && cards[2], "three cards to follow")
+    })
+    step("read again, nothing changed", function() { panel.picker.cursor = 1; panel.picker.pointer = true; panel.model.refresh() }, function() { return !panel.model.reading && root.idle() }, function() {
+      check(same(), "the same cards after a read that changed nothing")
+      check(panel.picker.cursor === 1 && panel.picker.cardAt(1).hasCursor, "the card under the pointer keeps its hover")
+    })
+    step("a look changes its words", function() {
+      var data = JSON.parse(JSON.stringify(panel.model.status))
+      data.looks[1].tagline = "Changed on the disk"
+      statusFile.path = root.stateDir + "/status.json"
+      statusFile.setText(JSON.stringify(data))
+      statusFile.waitForJob()
+      panel.model.refresh()
+    }, function() { return !panel.model.reading && root.idle() && panel.picker.cardAt(1).tagline === "Changed on the disk" }, function() {
+      check(same(), "the same cards after a read that changed one tagline")
+      check(panel.picker.cardAt(1).tagline === "Changed on the disk" && panel.picker.cardAt(0).tagline !== "Changed on the disk", "only that card says it")
+    })
+    step("a look is added", function() {
+      var data = JSON.parse(JSON.stringify(panel.model.status))
+      var extra = JSON.parse(JSON.stringify(data.looks[0]))
+      extra.name = "newlook"; extra.label = "New look"
+      data.looks.push(extra)
+      statusFile.setText(JSON.stringify(data))
+      statusFile.waitForJob()
+      panel.model.refresh()
+    }, function() { return !panel.model.reading && root.idle() && panel.picker.entries.length === 4 }, function() {
+      check(root.labels() === "macOS,Windows 11,New look,Omarchy", "the new look has a card, Omarchy stays last: " + root.labels())
+    })
+  }
+  FileView { id: statusFile; blockLoading: true; printErrors: false; atomicWrites: false }
 
   function fail() {
     step("open", function() { panel.shown = true }, root.ready, null)
