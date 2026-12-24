@@ -204,3 +204,9 @@ function gridMove(dir, cursor, count, columns) {
   }
   return -1
 }
+
+// ---- extras
+// An extra the user set up themselves: on, and neither turned on by omalook nor recorded by it. It stays as it is.
+function extraIsYours(extra) { return extra.state === "on" && extra.ours !== true && extra.managed !== true }
+// What an extra is called: the look's plain label, else its name.
+function extraLabel(extra) { return typeof extra.label === "string" && extra.label.trim() !== "" ? extra.label : extra.name }

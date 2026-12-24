@@ -5,14 +5,14 @@
   "version": "0.1.0",
   "author": "bmaltais",
   "license": "MIT",
-  "description": "Switch the whole desktop look, its extras, dressed themes and the accent colour",
+  "description": "Switch the whole desktop look, its colours, extras and accent colour",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Panel.qml"
   },
   "barWidget": {
     "displayName": "omalook",
-    "description": "Switch the whole desktop look, its extras, dressed themes and the accent colour",
+    "description": "Switch the whole desktop look, its colours, extras and accent colour",
     "category": "Appearance",
     "allowMultiple": false,
     "defaultSection": "right"

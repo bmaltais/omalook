@@ -82,8 +82,8 @@ Item {
     })
     if (names.length === 0) return ""
     if (names.length === 1) return names[0]
-    if (names.length === 2) return strings.t("accent.and").arg(names[0]).arg(names[1])
-    return strings.t("accent.andMore").arg(names[0] + ", " + names[1]).arg(Commons.I18n.formatNumber(names.length - 2))
+    if (names.length === 2) return strings.t("list.and").arg(names[0]).arg(names[1])
+    return strings.t("list.andMore").arg(names[0] + ", " + names[1]).arg(Commons.I18n.formatNumber(names.length - 2))
   }
 
   // the typed colour

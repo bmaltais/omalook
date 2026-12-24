@@ -126,6 +126,8 @@ ShellRoot {
     if (kind === "colours") colours()
     else if (kind === "accent") accentScenario()
     else if (kind === "accent-busy") accentBusy()
+    else if (kind === "extras") extrasScenario()
+    else if (kind === "extras-busy") extrasBusy()
     else if (scenario === "nodress") nodress()
     else if (kind === "themes" || kind === "themes30" || kind === "themes0") themesPage()
     else if (scenario === "windows") windows()
@@ -296,6 +298,17 @@ ShellRoot {
     undressFile.waitForJob()
     panel.model.refresh()
   }
+  // The look files of a dressed theme are old again (the stub keeps no history).
+  function restale(name) {
+    undressFile.path = root.stateDir + "/dressed.json"
+    undressFile.reload()
+    undressFile.waitForJob()
+    var list = JSON.parse(undressFile.text())
+    list.forEach(function(r) { if (r.name === name) r.modulesStale = true })
+    undressFile.setText(JSON.stringify(list))
+    undressFile.waitForJob()
+    panel.model.refresh()
+  }
   FileView { id: undressFile; blockLoading: true; printErrors: false; atomicWrites: false }
 
   // One new theme that can be styled, one that cannot: the bar of the Themes page says "1 new theme", and Get them ready runs --all.
@@ -363,7 +376,7 @@ ShellRoot {
       check(chip("blue").width === 32 && chip("blue").swatch.width === 24, "a 32 px hit area around a 24 px swatch")
       check(!row.fieldOpen && !row.field.visible && !row.notice.visible, "Custom's field is closed")
       check(row.warning.visible && row.warningText.text === "Hard to read on Frost", "one warning line, for the theme whose contrast is low: " + row.warningText.text)
-      check(root.rect(panel.themesLink, panel).y + 20 < root.rect(row, panel).y && root.rect(row, panel).y < root.rect(panel.legacy, panel).y, "the row is under the Colours and above the Extras")
+      check(root.rect(panel.themesLink, panel).y + 20 < root.rect(row, panel).y && root.rect(row, panel).y < root.rect(panel.extrasLink, panel).y, "the row is under the Colours and above the Extras")
       ran = root.calls().length
     })
     grab("accent.png")
@@ -489,6 +502,130 @@ ShellRoot {
     }, 12000)
   }
 
+  // ---- the Extras page (the look's extras: label, summary, one switch each)
+  function extrasScenario() {
+    var page = function() { return panel.extrasPage }
+    var link = function() { return panel.extrasLink }
+    var order = function() { return page().names.join(",") }
+    var rewrite = function(extras) {
+      var data = JSON.parse(JSON.stringify(panel.model.status))
+      data.looks.forEach(function(l) { if (l.name === data.look) l.extras = extras })
+      statusFile.path = root.stateDir + "/status.json"
+      statusFile.setText(JSON.stringify(data))
+      statusFile.waitForJob()
+      panel.model.refresh()
+    }
+    var ran = 0
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(link().visible && panel.model.extras.length === 5, "the Extras row is on the main page: five extras")
+      check(link().summaryText.text === "Floating windows, Taskbar and 1 more", "it says what is on: " + link().summaryText.text)
+      check(link().height === 45 && link().hairline.visible, "a hairline and a 44 px row")
+      check(root.rect(panel.accentRow, panel).y < root.rect(link(), panel).y, "the row is under the Accent")
+      check(!panel.pages.drilled, "the main page is shown")
+    })
+    grab("extras-main.png")
+    step("Tab stop, and Enter opens the page", function() { link().forceActiveFocus(); kt.keyClick(Qt.Key_Return) }, function() { return panel.pages.progress === 1 && page() !== null }, function() {
+      check(panel.pages.drilled && page().group.activeFocus, "the page is open and its rows have the keyboard")
+      check(order() === "floating,taskbar,topbar,switcher,redress", "one row for each extra, in the look's order: " + order())
+      var r = function(n) { return page().rowOf(n) }
+      check(r("floating").toggle.checked && r("taskbar").toggle.checked && r("topbar").toggle.checked && !r("switcher").toggle.checked && !r("redress").toggle.checked, "the switches show what is on")
+      check(r("taskbar").yours && r("taskbar").note.visible && r("taskbar").note.text === "You set this up yourself, so it stays as it is." && !r("floating").note.visible, "only the one you set up yourself says so")
+      ran = root.calls().length
+    })
+    grab("extras.png")
+    step("the keys: Down, Down, Up, End, Home", function() { kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Up) }, null, function() {
+      check(page().cursor === 1 && page().rowAt(1).hasCursor && !page().rowAt(0).hasCursor, "Down, Down, Up: the second row")
+      kt.keyClick(Qt.Key_End)
+      check(page().cursor === 4, "End: the last")
+      kt.keyClick("k"); kt.keyClick("k"); kt.keyClick(Qt.Key_Home)
+      check(page().cursor === 0, "Home: the first")
+      kt.keyClick(Qt.Key_Up)
+      check(page().cursor === 0, "Up at the top stays")
+    })
+    step("Enter on one you set up yourself does nothing", function() { kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Return) }, null, function() {
+      check(page().cursor === 1 && root.calls().length === ran && !panel.model.acting, "nothing ran")
+    })
+    step("Tab leaves the rows in one press", function() { kt.keyClick(Qt.Key_Tab) }, null, function() { check(!page().group.activeFocus, "one Tab stop") })
+    step("Shift+Tab comes back", function() { kt.keyClick(Qt.Key_Backtab) }, null, function() { check(page().group.activeFocus, "back on the rows") })
+    step("Space on Alt+Tab switcher", function() { kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Down); kt.keyClick(Qt.Key_Space) }, function() { return panel.model.acting }, null)
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(root.last() === JSON.stringify(["omalook", "extras", "on", "switcher"]), "it ran omalook extras on switcher: " + root.last())
+      check(panel.footerLine.visible && !panel.footerLine.failed && panel.footerLine.text === "Alt+Tab switcher is on", "the footer names it by its label: " + panel.footerLine.text)
+      check(page().rowOf("switcher").toggle.checked && page().group.activeFocus && page().cursorName === "switcher", "the switch is on, the keyboard is back on that row")
+    })
+    action("a click turns one off", function() { return page().press("floating") }, ["omalook", "extras", "off", "floating"])
+    step("it was read again", null, null, function() {
+      check(!page().rowOf("floating").toggle.checked && panel.footerLine.text === "Floating windows is off", "Floating windows is off: " + panel.footerLine.text)
+      check(link().summaryText.text === "Taskbar, Tidy top bar and 1 more", "the main row follows: " + link().summaryText.text)
+    })
+    refused("the one you set up yourself", function() { return page().press("taskbar") })
+    refused("a name that is no extra", function() { return page().press("nothing") })
+    action("redress on", function() { return page().press("redress") }, ["omalook", "extras", "on", "redress"])
+    action("floating on again", function() { return page().press("floating") }, ["omalook", "extras", "on", "floating"])
+    step("all on", null, null, function() {
+      check(page().names.every(function(n) { return page().rowOf(n).toggle.checked }), "every switch is on")
+    })
+    grab("extras-allon.png")
+    step("a command fails", function() { root.failNext() }, null, null)
+    step("press Alt+Tab switcher", function() { check(page().press("switcher") === true, "accepted") }, function() { return root.idle() && panel.model.lastActivity.arg === "Alt+Tab switcher" && panel.model.lastCode === 3 }, function() {
+      check(panel.footerLine.visible && panel.footerLine.failed && panel.footerLine.text === "Couldn't turn off Alt+Tab switcher", "the footer says so, in the urgent colour: " + panel.footerLine.text)
+      check(page().rowOf("switcher").toggle.checked && panel.pages.drilled, "the switch is as it was, and the page stays")
+    })
+    step("show the details", function() { panel.outputShown = true }, null, null)
+    grab("extras-fail.png")
+    step("Escape goes back to the row", function() { panel.outputShown = false; check(panel.closeOne() === "page", "Escape closes the page") }, function() { return panel.pages.progress === 0 }, function() {
+      check(!panel.pages.drilled && link().activeFocus, "the keyboard is on the Extras row")
+    })
+    step("Back (the button)", function() { link().forceActiveFocus(); kt.keyClick(Qt.Key_Space) }, function() { return panel.pages.progress === 1 }, function() { check(panel.pages.drilled, "Space opens it too") })
+    step("press Back", function() { page().backButton.clicked() }, function() { return panel.pages.progress === 0 }, function() { check(!panel.pages.drilled && link().activeFocus, "Back closes it, and the row has the keyboard") })
+    // a look with no extras: no row, and the page (if it is open) says so
+    step("no extras", function() { rewrite([]) }, function() { return root.idle() && panel.model.extras.length === 0 }, function() {
+      check(!link().visible, "no Extras row for a look with none")
+    })
+    step("the page of a look with none", function() { panel.openExtras() }, function() { return panel.pages.progress === 1 }, function() {
+      check(page().emptyNote.visible && page().emptyNote.text === "This look has no extras." && page().names.length === 0, "it says so")
+    })
+    grab("extras-none.png")
+    step("back", function() { panel.closeOne() }, function() { return panel.pages.progress === 0 }, null)
+    // a long list
+    step("fourteen extras", function() {
+      var list = []
+      for (var i = 0; i < 14; i++) list.push({ name: "extra" + i, state: i % 3 === 0 ? "on" : "off", ours: i % 3 === 0, managed: i % 3 === 0, description: "d", default: false,
+        label: "Extra number " + i + (i === 5 ? " with a label long enough that it has to be cut at the end of its line" : ""),
+        summary: i % 2 === 0 ? "A line that says what the extra does, in plain words, long enough to wrap onto a second line." : "Short summary." })
+      rewrite(list)
+    }, function() { return root.idle() && panel.model.extras.length === 14 }, function() {
+      check(link().visible && link().summaryText.text === "Extra number 0, Extra number 3 and 3 more", "the row counts them: " + link().summaryText.text)
+    })
+    step("the long page", function() { link().forceActiveFocus(); kt.keyClick(Qt.Key_Return) }, function() { return panel.pages.progress === 1 && page().rowAt(13) !== null }, function() {
+      check(page().scroller.contentHeight > 800 && page().names.length === 14, "the page is long: " + Math.round(page().scroller.contentHeight))
+    })
+    grab("extras-long.png")
+    step("End shows the last row, in a window too short for the page", function() { panel.height = 560; kt.keyClick(Qt.Key_End) }, function() { return Date.now() - root.since > 400 }, function() {
+      check(page().scroller.contentHeight > page().scroller.height + 100, "the page scrolls")
+      var f = page().scroller, c = root.rect(page().rowAt(13), f.contentItem)
+      check(page().cursor === 13 && c.y + c.h <= f.contentY + f.height + 1 && c.y >= f.contentY - 1, "the last row is in view (" + Math.round(c.y) + ".." + Math.round(c.y + c.h) + " in " + Math.round(f.contentY) + ".." + Math.round(f.contentY + f.height) + ")")
+    })
+    grab("extras-scroll.png")
+  }
+
+  // One command at a time: the page is dimmed and its rows are off, the row pressed has the spinner, and the footer says what runs.
+  function extrasBusy() {
+    var page = function() { return panel.extrasPage }
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("the page", function() { panel.openExtras() }, function() { return panel.pages.progress === 1 }, null)
+    step("press Alt+Tab switcher", function() { page().group.forceActiveFocus(); page().press("switcher") }, function() { return panel.model.acting && panel.pages.opacity < 0.5 && panel.footerLine.visible }, function() {
+      check(panel.dimmed && !page().group.enabled, "the page is dimmed and the rows are off")
+      check(page().rowOf("switcher").working && !page().rowOf("floating").working && page().rowOf("switcher").spinner.visible, "the pressed row has the spinner")
+      check(panel.footerLine.busy && panel.footerLine.text === "Turning on Alt+Tab switcher…", "the footer says what runs: " + panel.footerLine.text)
+      check(page().press("floating") === false && panel.model.setExtra("floating", false) === false, "a second command is refused")
+    })
+    grab("extras-busy.png")
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(!panel.dimmed && page().group.enabled && page().rowOf("switcher").toggle.checked && page().group.activeFocus, "everything is back, the switch is on, the keyboard is on the rows")
+    }, 12000)
+  }
+
   function colours() {
     var g = panel.colourGrid
     var tile = function(key) { return root.tileOf(g, key) }
@@ -610,9 +747,18 @@ ShellRoot {
       var blocked = root.tileOf(page().yoursGrid, "source:broken-theme")
       check(blocked.blocked && blocked.opacity < 1 && blocked.tipText.indexOf("Can't be used: broken-theme has no colors.toml") >= 0, "a theme that cannot be used is dimmed and says why: " + blocked.tipText)
       check(page().newButton.text === "Get them ready" && root.tileOf(page().yoursGrid, "source:aether").entry.isNew, "NEW on the themes of yours not styled yet")
+      check(page().modulesButton.visible && page().modulesButton.text === "Update" && panel.model.modulesStaleCount === 1, "one dressed theme has old look files, and the bar has Update")
+      var old = root.tileOf(page().yoursGrid, "dressed:windows-sleighride")
+      check(old.tipText.indexOf("The look files are out of date: choose “Update look files”.") >= 0, "its tip says what to do: " + old.tipText)
+      check(old.menuRows.map(function(r) { return r.what }).join(",") === "use,modules,remove", "its menu offers the update, not the refresh that would do nothing: " + old.menuRows.map(function(r) { return r.what }).join(","))
+      check(old.menuRows[1].text === "Update look files (all themes)", "and says it is for all of them: " + old.menuRows[1].text)
+      var changed = root.tileOf(page().omarchyGrid, "source:frost")
+      check(changed.menuRows.map(function(r) { return r.what }).join(",") === "use,refresh,remove", "a theme whose original changed keeps Refresh from the original")
     })
     root.grab("themes.png")
-    step("type in the filter", function() { kt.keyClick("n"); kt.keyClick("o") }, null, function() {
+    // one key at a time, each waited for: two keys sent at once to a field that has just taken the keyboard can lose the second
+    step("type n in the filter", function() { page().filterField.forceActiveFocus(); kt.keyClick("n") }, function() { return page().filterField.text === "n" }, null)
+    step("type in the filter", function() { kt.keyClick("o") }, function() { return page().filterField.text === "no" }, function() {
       check(page().filterField.text === "no" && root.keysOf(page().omarchyGrid) === "source:nord" && !page().yoursGrid.visible, "\"no\" keeps Nord alone: " + root.keysOf(page().omarchyGrid))
     })
     root.grab("themes-filter.png")
@@ -630,6 +776,11 @@ ShellRoot {
     action("use a theme that is not dressed (a click)", function() { root.tileOf(page().yoursGrid, "source:zen").activated(); return true }, ["omalook", "dress", "zen", "--use"])
     action("Get them ready", function() { page().newButton.clicked(); return true }, ["omalook", "dress", "--all"])
     action("Refresh the changed ones", function() { page().refreshButton.clicked(); return true }, ["omalook", "dress", "--refresh-stale"])
+    action("Update the look files (the bar)", function() { page().modulesButton.clicked(); return true }, ["omalook", "dress", "--refresh-modules"])
+    step("one gets old again", function() { root.restale("windows-sleighride") }, function() { return root.idle() && panel.model.modulesStaleCount === 1 }, null)
+    action("Update the look files (the menu row)", function() { root.tileOf(page().yoursGrid, "dressed:windows-sleighride").menuAction("modules"); return true }, ["omalook", "dress", "--refresh-modules"])
+    step("the update row is gone", null, null, function() { check(!page().modulesButton.visible && panel.model.modulesStaleCount === 0, "no dressed theme has old look files, so no row") })
+    refused("update with nothing old", function() { return panel.model.refreshModules() })
     step("the bar is gone", null, null, function() { check(!page().newBar.visible, "nothing is new or changed any more") })
     step("a link that is no link", function() { page().urlField.text = "not a url" }, null, function() { check(!page().addButton.enabled, "Add is off") })
     action("Add from a link", function() { page().urlField.text = "https://github.com/erikrjohansson/omarchy-sleighride-theme"; page().addButton.clicked(); return true }, ["omalook", "dress", "--install", "https://github.com/erikrjohansson/omarchy-sleighride-theme"])
@@ -654,6 +805,7 @@ ShellRoot {
       check(root.labels() === "macOS,Windows 11,Omarchy" && p.cardAt(0).selected && !p.cardAt(1).selected, "macOS is the look in use: " + root.labels())
       check(p.cardAt(0).scheme !== null && p.cardAt(1).scheme !== null, "both installed looks are drawn in their own colours")
       check(panel.caption === "macOS · Glassy", "the caption: " + panel.caption)
+      check(panel.extrasLink.visible && panel.extrasLink.summaryText.text === "All off", "one extra, off: the Extras row says so: " + panel.extrasLink.summaryText.text)
     })
     grab("macos.png")
   }
@@ -754,6 +906,7 @@ ShellRoot {
       check(p.visible && !panel.skeleton && !panel.errored, "no welcome page")
       check(panel.model.lookInfo === null && !panel.model.canDress && !panel.model.lookInstalled, "no look extras, nothing to dress")
       check(!panel.accentShown && !panel.accentRow.visible, "no accent row for stock")
+      check(!panel.extrasLink.visible && panel.model.extras.length === 0, "no Extras row for stock: it has none")
     })
     step("the sections below the cards are empty", null, null, function() {
       var texts = []
@@ -1068,7 +1221,7 @@ ShellRoot {
       var m = panel.model
       check(m.lastActivity !== null && m.lastActivity.kind === "extraOff" && m.lastActivity.arg === "floating" && m.lastCode === 0, "the result of the job is reported")
       check(m.logText.indexOf("finished while the panel was gone") >= 0, "with its output: " + m.logText)
-      check(panel.footerLine.visible && !panel.footerLine.failed && panel.footerLine.text === "Done: Turn off floating", "the footer says so: " + panel.footerLine.text)
+      check(panel.footerLine.visible && !panel.footerLine.failed && panel.footerLine.text === "floating is off", "the footer says so: " + panel.footerLine.text)
       check(root.calls().length === 0, "nothing ran again")
       before = m.lastActivity
     })

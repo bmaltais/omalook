@@ -78,6 +78,7 @@ FocusScope {
     var index = indexOfKey(entry.key)
     if (what === "use") { takeFocus(); activate(index) }
     else if (what === "refresh") { takeFocus(); model.refreshEntry(entry) }
+    else if (what === "modules") { takeFocus(); model.refreshModules() }
     else if (what === "remove") removeAsked(entry.key)
   }
 

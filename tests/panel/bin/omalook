@@ -31,6 +31,7 @@ case "$1" in
     case "${2:-}" in
       --all) avail 'map(if .origin == "user" and .canDress and (.dressed | not) then .dressed = true | .dressedAs = ("windows-" + .name) else . end)' ;;
       --refresh-stale) jq 'map(.sourceUpdated = false)' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json" ;;
+      --refresh-modules) jq 'map(.modulesStale = false)' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json" ;;
       --remove) avail --arg n "${3:-}" 'map(if .dressedAs == $n then .dressed = false | .dressedAs = null else . end)' ;;
       -*) ;;
       # dress NAME [--use]: dressed as windows-NAME, and with --use it is the theme in use as well
