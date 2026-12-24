@@ -150,7 +150,7 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   [[ $name != *-light ]] || cp "$here/fixtures/theme-light/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
   [[ -z $code ]] || echo "$code" >"$state/exit"
   [[ $name != slow ]] || echo 2 >"$state/slow"
-  [[ $name != busy ]] || echo 2 >"$state/hold"
+  [[ $name != busy && $name != accent-busy* ]] || echo 2 >"$state/hold"
   [[ $name != keys ]] || echo 1 >"$state/hold"
   local job_timeout=
   [[ $name != timeout ]] || job_timeout=1
@@ -203,7 +203,7 @@ state=${PANEL_LAST_STATE:-}
 [[ -z $state || $(wc -l <"$state/calls.jsonl") -ge 15 ]] || fail "panel: too few commands were recorded"
 run_scenario macos macos.status.json
 run_scenario nodress "$fix/nodress.status.json"
-for name in colours colours-light themes themes-light themes30 themes0; do run_scenario "$name" windows.status.json; done
+for name in colours colours-light accent accent-light accent-busy accent-busy-light themes themes-light themes30 themes0; do run_scenario "$name" windows.status.json; done
 run_scenario fail windows.status.json bin 3
 run_scenario nobin windows.status.json nobin
 run_scenario slow windows.status.json

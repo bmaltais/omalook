@@ -72,6 +72,32 @@ function hexColor(text) {
   return /^#[0-9a-fA-F]{6}$/.test(t) ? t.toLowerCase() : ""
 }
 
+// The accent presets (the Windows accent grid; a panel constant, not omalook's). `key` names the string in i18n/en.json (accent.KEY).
+var ACCENT_PRESETS = [
+  { key: "blue", hex: "#0078d4" }, { key: "purple", hex: "#8764b8" }, { key: "pink", hex: "#e3008c" }, { key: "red", hex: "#e81123" },
+  { key: "orange", hex: "#f7630c" }, { key: "yellow", hex: "#ffb900" }, { key: "green", hex: "#107c10" }, { key: "graphite", hex: "#69797e" }
+]
+// The contrast below which an accent is hard to read (WCAG AA for text): omalook's own list calls it low too.
+var ACCENT_CONTRAST_MIN = 4.5
+
+// Which chip of the accent row is the one in use, from `omalook accent --status --json`: "theme" (nothing set: each theme's own),
+// "wallpaper", a preset's key, "custom" (a colour that is none of the presets), or "" when nothing was read.
+function accentChoice(accent) {
+  if (!accent || typeof accent !== "object") return ""
+  if (accent.mode === "shipped") return "theme"
+  if (accent.mode === "wallpaper") return "wallpaper"
+  if (accent.mode !== "given") return ""
+  var base = hexColor(accent.base)
+  for (var i = 0; i < ACCENT_PRESETS.length; i++) if (ACCENT_PRESETS[i].hex === base) return ACCENT_PRESETS[i].key
+  return base === "" ? "" : "custom"
+}
+
+// The themes whose accent is hard to read on their own background (a measured contrast below 4.5), as omalook lists them.
+function lowContrastThemes(accent) {
+  var list = accent && Array.isArray(accent.themes) ? accent.themes : []
+  return list.filter(function(t) { return t && typeof t.accentContrast === "number" && t.accentContrast < ACCENT_CONTRAST_MIN })
+}
+
 // A git URL for `omalook dress --install`: a scheme or git@, no spaces, never a leading dash. Omarchy's own check is the gate;
 // this keeps what is typed from being read as an option or split into words.
 function gitUrl(text) {

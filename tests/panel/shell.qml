@@ -124,6 +124,8 @@ ShellRoot {
   readonly property string suffix: light ? "-light" : ""
   Component.onCompleted: {
     if (kind === "colours") colours()
+    else if (kind === "accent") accentScenario()
+    else if (kind === "accent-busy") accentBusy()
     else if (scenario === "nodress") nodress()
     else if (kind === "themes" || kind === "themes30" || kind === "themes0") themesPage()
     else if (scenario === "windows") windows()
@@ -339,9 +341,152 @@ ShellRoot {
     step("open", function() { panel.shown = true }, root.ready, function() {
       check(!panel.model.canDress && panel.model.themes.length === 0 && root.keysOf(g) === "own:dark,own:light", "its own two tiles only: " + root.keysOf(g))
       check(g.visible && !panel.themesLink.visible, "no All themes")
+      check(!panel.model.canAccent && !panel.accentShown && !panel.accentRow.visible, "no accent row: the look sets no accent")
       check(!g.entries[0].active && !g.entries[1].active, "neither is marked: the theme in use (windows-frost) is not one of its own")
     })
     grab("nodress.png")
+  }
+
+  // ---- the accent row
+  function accentScenario() {
+    var row = panel.accentRow
+    var chip = function(k) { return row.chipAt(k) }
+    var selected = function() { return row.keys.filter(function(k) { return chip(k).selected }).join(",") }
+    var ran = 0
+    var typeText = function(text) { row.field.text = ""; for (var i = 0; i < text.length; i++) kt.keyClick(text[i]) }
+    step("open", function() { panel.shown = true }, root.ready, function() {
+      check(panel.accentShown && row.visible && panel.model.canAccent, "the accent row is shown for a look that sets an accent")
+      check(row.chips.length === 11 && row.keys.join(",") === "theme,wallpaper,blue,purple,pink,red,orange,yellow,green,graphite,custom", "two automatic chips, eight presets, Custom: " + row.keys.join(","))
+      check(row.choice === "wallpaper" && selected() === "wallpaper", "the wallpaper chip is the one in use (the status says wallpaper): " + selected())
+      check(row.captionItem.text === "From the wallpaper (#eeaf6e)", "the line under it names it: " + row.captionItem.text)
+      check(chip("blue").hex === "#0078d4" && chip("graphite").hex === "#69797e" && chip("red").hex === "#e81123", "the presets are the Windows accent grid")
+      check(chip("blue").width === 32 && chip("blue").swatch.width === 24, "a 32 px hit area around a 24 px swatch")
+      check(!row.fieldOpen && !row.field.visible && !row.notice.visible, "Custom's field is closed")
+      check(row.warning.visible && row.warningText.text === "Hard to read on Frost", "one warning line, for the theme whose contrast is low: " + row.warningText.text)
+      check(root.rect(panel.themesLink, panel).y + 20 < root.rect(row, panel).y && root.rect(row, panel).y < root.rect(panel.legacy, panel).y, "the row is under the Colours and above the Extras")
+      ran = root.calls().length
+    })
+    grab("accent.png")
+    // the warning names the themes the way the grid does, and shows only when a contrast is low
+    step("two themes are hard to read on", function() {
+      var a = JSON.parse(JSON.stringify(panel.model.accent))
+      a.themes.unshift({ name: "omadows-light", kind: "own", accent: "#e85260", accentContrast: 3.9, surface: "#f3f3f3", source: null })
+      a.themes.forEach(function(t) { t.accentContrast = t.name === "omadows-light" ? 3.9 : (t.name === "windows-nord" ? 3.2 : 6.1) })
+      panel.model.accent = a
+    }, null, function() {
+      check(row.warningText.text === "Hard to read on Windows 11 Light and Nord", "two names: " + row.warningText.text)
+    })
+    grab("accent-low2.png")
+    step("many themes are hard to read on", function() {
+      var a = JSON.parse(JSON.stringify(panel.model.accent))
+      a.themes.forEach(function(t) { t.accentContrast = 2 })
+      panel.model.accent = a
+    }, null, function() {
+      check(row.warningText.text === "Hard to read on Windows 11 Light, Windows 11 Dark and 2 more", "four names: " + row.warningText.text)
+    })
+    step("no theme is hard to read on", function() {
+      var a = JSON.parse(JSON.stringify(panel.model.accent))
+      a.themes.forEach(function(t) { t.accentContrast = 7 })
+      a.themes[0].accentContrast = null
+      panel.model.accent = a
+    }, null, function() {
+      check(!row.warning.visible && row.lowThemes.length === 0, "all readable (or not measured): no warning line")
+    })
+    grab("accent-readable.png")
+    step("read again", function() { panel.model.startReads() }, function() { return root.ready() && panel.model.accent.themes.length === 3 }, null)
+
+    // a preset: one command, and the row shows it
+    action("blue", function() { return row.choose("blue") }, ["omalook", "accent", "#0078d4"])
+    step("blue is in use", null, null, function() {
+      check(selected() === "blue" && row.captionItem.text === "Blue" && chip("blue").hex === "#0078d4", "Blue is the one marked, and named: " + selected() + " " + row.captionItem.text)
+    })
+    grab("accent-blue.png")
+    // Custom…: a field, checked before anything runs
+    step("Custom… opens the field", function() { chip("custom").activated() }, function() { return row.field.activeFocus }, function() {
+      check(row.fieldOpen && row.field.visible && row.field.text === "" && row.field.placeholderText === "#rrggbb", "the field is open, empty, and has the keyboard")
+      check(selected() === "blue" && root.calls().length === ran + 1, "nothing ran, and Blue is still in use")
+    })
+    step("a colour that is not finished raises no complaint yet", function() { typeText("#e81") }, null, function() {
+      check(row.field.text === "#e81" && !row.notice.visible && !row.applyButton.enabled, "typing: no note, Apply is off")
+    })
+    step("Enter on it runs nothing and says why", function() { kt.keyClick(Qt.Key_Return) }, null, function() {
+      check(row.notice.visible && row.notice.text === "Type a colour like #e81123." && root.calls().length === ran + 1, "the note shows, nothing ran")
+      check(row.submit() === false && root.calls().length === ran + 1, "submit() with it runs nothing")
+    })
+    step("a long wrong value", function() { row.field.text = "#12zz45"; row.tried = false }, null, function() {
+      check(row.notice.visible && row.typed === "" && !row.applyButton.enabled, "six characters that are not a colour: the note, Apply off")
+      check(row.submit() === false && root.calls().length === ran + 1, "submit() runs nothing")
+    })
+    grab("accent-invalid.png")
+    step("a second option in it", function() { row.field.text = "#e81123 --"; }, null, function() {
+      check(row.submit() === false && root.calls().length === ran + 1, "'#e81123 --' runs nothing: " + row.field.text)
+      row.field.text = "red"
+      check(row.submit() === false && root.calls().length === ran + 1, "a colour name runs nothing")
+      row.field.text = "#fff"
+      check(row.submit() === false && root.calls().length === ran + 1, "three digits run nothing (the CLI takes #rrggbb)")
+    })
+    step("a good one, shown before Apply", function() { row.field.text = "12ABCD"; row.tried = false }, null, function() {
+      check(row.typed === "#12abcd" && row.applyButton.enabled && !row.notice.visible, "12ABCD is #12abcd: Apply is on, no note")
+    })
+    grab("accent-custom-valid.png")
+    action("Enter applies it", function() { kt.keyClick(Qt.Key_Return); return true }, ["omalook", "accent", "#12abcd"])
+    step("Custom is in use", null, null, function() {
+      check(row.choice === "custom" && selected() === "custom" && chip("custom").hex === "#12abcd" && row.captionItem.text === "Your colour #12abcd", "Custom shows the colour, and the line names it: " + row.captionItem.text)
+      check(!row.fieldOpen && row.group.activeFocus, "the field closed and the keyboard went back to the chips")
+    })
+    grab("accent-custom.png")
+    step("Custom… again starts from the colour in use", function() { chip("custom").activated() }, function() { return row.field.activeFocus }, function() {
+      check(row.field.text === "#12abcd" && row.fieldOpen, "the field holds it")
+    })
+    step("Escape closes only the field", function() { check(panel.closeOne() === "question", "Escape closed the field") }, null, function() {
+      check(!row.fieldOpen && row.group.activeFocus && root.closed === 0, "closed, the keyboard is on the chips, the card stays")
+    })
+    step("Apply with the mouse", function() { chip("custom").activated() }, function() { return row.field.activeFocus }, null)
+    step("type, click Apply", function() { row.field.text = "#445566"; row.applyButton.clicked() }, function() { return panel.model.acting }, null)
+    step("it ends", null, root.idle, function() { check(root.last() === JSON.stringify(["omalook", "accent", "#445566"]) && row.choice === "custom", "Apply ran omalook accent #445566: " + root.last()) })
+    if (root.light) return
+    // every chip runs its own command
+    action("the theme's colour", function() { return row.choose("theme") }, ["omalook", "accent", "--reset"])
+    step("it is in use", null, null, function() { check(selected() === "theme" && row.captionItem.text === "Each theme keeps its own colour", "the T chip is marked: " + selected()) })
+    refused("the one in use is left alone", function() { return row.choose("theme") })
+    action("the wallpaper", function() { return row.choose("wallpaper") }, ["omalook", "accent", "--from-wallpaper"])
+    action("the wallpaper again (the picture may be another)", function() { return row.choose("wallpaper") }, ["omalook", "accent", "--from-wallpaper"])
+    var presets = [["purple", "#8764b8"], ["pink", "#e3008c"], ["red", "#e81123"], ["orange", "#f7630c"], ["yellow", "#ffb900"], ["green", "#107c10"], ["graphite", "#69797e"], ["blue", "#0078d4"]]
+    presets.forEach(function(p) { action("preset " + p[0], function() { return row.choose(p[0]) }, ["omalook", "accent", p[1]]) })
+    refused("a preset in use is left alone", function() { return row.choose("blue") })
+    // the keyboard
+    step("the chips have the keyboard at the one in use", function() { row.takeFocus() }, null, function() {
+      check(row.group.activeFocus && row.cursorKey === "blue" && chip("blue").hasCursor && !chip("theme").hasCursor, "the cursor starts on Blue: " + row.cursorKey)
+    })
+    step("Right and Left, h and l", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick("h"); kt.keyClick("l"); kt.keyClick("l") }, null, function() { check(row.cursorKey === "red", "Right, Right, h, l, l: " + row.cursorKey) })
+    step("Home and End", function() { kt.keyClick(Qt.Key_End); kt.keyClick(Qt.Key_Right) }, null, function() { check(row.cursorKey === "custom", "End stops at the last chip: " + row.cursorKey) })
+    step("Home", function() { kt.keyClick(Qt.Key_Home) }, null, function() { check(row.cursorKey === "theme", "Home: " + row.cursorKey) })
+    step("Tab leaves the chips in one press", function() { kt.keyClick(Qt.Key_Tab) }, null, function() { check(!row.group.activeFocus && !row.field.activeFocus, "the next stop is not another chip") })
+    step("Shift+Tab comes back to the same chip", function() { kt.keyClick(Qt.Key_Backtab) }, null, function() { check(row.group.activeFocus && row.cursorKey === "blue", "back on the chips, at the one in use: " + row.cursorKey) })
+    step("Home again", function() { kt.keyClick(Qt.Key_Home) }, null, function() { check(row.cursorKey === "theme", "Home: " + row.cursorKey) })
+    step("Enter on T", function() { kt.keyClick(Qt.Key_Return) }, function() { return panel.model.acting }, null)
+    step("it ends (Enter)", null, root.idle, function() { check(root.last() === JSON.stringify(["omalook", "accent", "--reset"]) && selected() === "theme" && row.group.activeFocus, "Enter ran --reset, and the keyboard is back on the chips: " + root.last()) })
+    step("Space on a preset", function() { kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Right); kt.keyClick(Qt.Key_Space) }, function() { return panel.model.acting }, null)
+    step("it ends (Space)", null, root.idle, function() { check(root.last() === JSON.stringify(["omalook", "accent", "#8764b8"]) && selected() === "purple", "Space on the third chip ran Purple: " + root.last()); ran = root.calls().length })
+    step("Enter on Custom… opens the field", function() { kt.keyClick(Qt.Key_End); kt.keyClick(Qt.Key_Return) }, function() { return row.field.activeFocus }, function() {
+      check(row.fieldOpen && root.calls().length === ran, "the field is open and has the keyboard, and nothing ran for it")
+    })
+    step("Tab goes to Apply (off), Escape closes", function() { kt.keyClick(Qt.Key_Escape) }, function() { return !row.fieldOpen }, function() { check(row.group.activeFocus && root.closed === 0, "Escape from the field: the chips have the keyboard, the card stays") })
+  }
+
+  function accentBusy() {
+    var row = panel.accentRow
+    step("open", function() { panel.shown = true }, root.ready, null)
+    step("press Green", function() { row.chipAt("green").activated() }, function() { return panel.model.acting && panel.pages.opacity < 0.5 && panel.footerLine.visible }, function() {
+      check(panel.dimmed && !row.enabled, "the page is dimmed and the row is off")
+      check(row.chipAt("green").working && !row.chipAt("red").working && !row.chipAt("wallpaper").working, "the pressed chip has the spinner")
+      check(panel.footerLine.busy && panel.footerLine.text === "Set the accent to #107c10…", "the footer says what runs: " + panel.footerLine.text)
+      check(row.choose("red") === false && panel.model.accentReset() === false, "a second command is refused")
+    })
+    grab("accent-busy.png")
+    step("it ends", null, function() { return root.idle() && panel.pages.opacity === 1 }, function() {
+      check(!panel.dimmed && row.enabled && row.choice === "green" && row.group.activeFocus, "everything is back, Green is in use, the keyboard is on the chips")
+    }, 12000)
   }
 
   function colours() {
@@ -608,6 +753,7 @@ ShellRoot {
       check(panel.caption === "Omarchy · Tokyo Night", "the caption: " + panel.caption)
       check(p.visible && !panel.skeleton && !panel.errored, "no welcome page")
       check(panel.model.lookInfo === null && !panel.model.canDress && !panel.model.lookInstalled, "no look extras, nothing to dress")
+      check(!panel.accentShown && !panel.accentRow.visible, "no accent row for stock")
     })
     step("the sections below the cards are empty", null, null, function() {
       var texts = []

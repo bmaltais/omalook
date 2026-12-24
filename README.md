@@ -200,7 +200,7 @@ then the card.
    column the last row lacks goes to the last card), Home and End go to the first and the last, Enter or Space press, and the
    page scrolls to keep the card in view. When a command ends the keyboard goes back to what was pressed.
    With no look in use ("stock") the page is the same, with the Omarchy card marked; the sections
-   below the cards (colours, extras, accent) are empty, as stock has no extras and nothing to dress, and the line under the
+   below the cards (colours, accent, extras) are empty, as stock has no extras and nothing to dress, and the line under the
    cards says that Omarchy's own style is what you have now. Pressing the card already in use does nothing.
 2. **Colours** (a look that is installed; not for stock): a grid of at most six picture tiles, three to a row: the look's own
    Dark and Light (drawn from their `palette`, named "Windows 11 Dark"), then the theme in use, then the best of the others
@@ -221,18 +221,23 @@ then the card.
    browser), a filter (name or folder), a bar that is there only when it has something to say, *N new themes* with *Get them ready*
    (`omalook dress --all`) and *N changed* with *Refresh* (`omalook dress --refresh-stale`), *Your themes* and *Omarchy themes*
    as grids of the same tiles, and *Add from a link* (`omalook dress --install URL`, checked before it runs).
-4. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
+4. **Accent colour** (a look that dresses themes and has an accent command; not for stock): one row of chips, a 24 px swatch in a 32 px
+   hit area. *Theme's colour* (T) runs `omalook accent --reset` (each theme keeps its own accent), *From the wallpaper* runs
+   `omalook accent --from-wallpaper` (also on the one in use: the picture may be another), then eight presets (the Windows accent
+   grid: blue `#0078D4`, purple, pink, red, orange, yellow, green, graphite; a panel constant) run `omalook accent #rrggbb`, and
+   *Custom…* opens a field. What is in use (`accent --status --json`: `mode` and `base`) has the 2 px accent ring and a check, and
+   the line under the row names it ("From the wallpaper (#eeaf6e)", "Blue", "Your colour #12abcd"). A typed colour is checked
+   (`#rrggbb`, the `#` optional, any case) before anything runs: anything else shows "Type a colour like #e81123." and runs nothing.
+   One warning line, "Hard to read on Windows 11 Light and Nord", shows only when a theme's `accentContrast` is below 4.5. The chips
+   are one Tab stop with the arrows (or h and l); Enter or Space choose; Escape closes the Custom field.
+5. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
    spinner and what runs ("Switching to macOS…"); a failure ("Couldn't switch to macOS") takes the urgent colour and stays until
    the next command. *Details* opens the exit status and the tail of the command's output.
-5. **States**: grey blocks while the first read is pending; when the first read fails the page is replaced by *Can't reach
+6. **States**: grey blocks while the first read is pending; when the first read fails the page is replaced by *Can't reach
    omalook* with *Try again* and *Details*.
 
-Below the Colours section the panel still has its earlier sections, as they were, until the redesign replaces them one by one
-(`plugin/Legacy.qml`):
-
-- **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
-- **Accent colour** (a look that dresses themes and has an accent command): the mode and the colour, the contrast of each
-  theme, a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
+Below the accent row the panel still has its earlier section, as it was, until the redesign replaces it (`plugin/Legacy.qml`):
+the **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
 
 ```bash
 omalook panel install      # copy plugin/ to ~/.config/omarchy/plugins/ and put its icon on the bar (omarchy bar put)
