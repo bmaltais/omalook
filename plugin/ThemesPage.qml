@@ -34,6 +34,7 @@ FocusScope {
   readonly property alias findMoreButton: findMoreButton
   readonly property alias newButton: newButton
   readonly property alias refreshButton: refreshButton
+  readonly property alias modulesButton: modulesButton
   readonly property alias addButton: addButton
   readonly property alias urlField: urlInput
   readonly property alias newBar: bulkBar
@@ -108,7 +109,7 @@ FocusScope {
           anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
           iconText: "󰅁"
-          tooltipText: strings.t("themes.back")
+          tooltipText: strings.t("page.back")
           onClicked: root.back()
         }
         Text {
@@ -148,7 +149,7 @@ FocusScope {
       // ---- the new ones, and the ones whose original changed
       Flow {
         id: bulkBar
-        visible: root.model.newCount > 0 || root.model.staleCount > 0
+        visible: root.model.newCount > 0 || root.model.staleCount > 0 || root.model.modulesStaleCount > 0
         width: parent.width
         spacing: Style.spacing.xxl
         Row {
@@ -186,6 +187,25 @@ FocusScope {
             text: strings.t("themes.refresh")
             enabled: !root.busy
             onClicked: root.model.refreshStale()
+          }
+        }
+        Row {
+          visible: root.model.modulesStaleCount > 0
+          spacing: Style.spacing.lg
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: strings.tn("themes.modulesBar", root.model.modulesStaleCount).arg(Commons.I18n.formatNumber(root.model.modulesStaleCount))
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+          ActionButton {
+            id: modulesButton
+            text: strings.t("themes.update")
+            tooltipText: strings.t("themes.updateTip")
+            enabled: !root.busy
+            onClicked: root.model.refreshModules()
           }
         }
       }

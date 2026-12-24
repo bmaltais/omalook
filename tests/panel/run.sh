@@ -150,7 +150,7 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   [[ $name != *-light ]] || cp "$here/fixtures/theme-light/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
   [[ -z $code ]] || echo "$code" >"$state/exit"
   [[ $name != slow ]] || echo 2 >"$state/slow"
-  [[ $name != busy && $name != accent-busy* ]] || echo 2 >"$state/hold"
+  [[ $name != busy && $name != accent-busy* && $name != extras-busy* ]] || echo 2 >"$state/hold"
   [[ $name != keys ]] || echo 1 >"$state/hold"
   local job_timeout=
   [[ $name != timeout ]] || job_timeout=1
@@ -203,7 +203,7 @@ state=${PANEL_LAST_STATE:-}
 [[ -z $state || $(wc -l <"$state/calls.jsonl") -ge 15 ]] || fail "panel: too few commands were recorded"
 run_scenario macos macos.status.json
 run_scenario nodress "$fix/nodress.status.json"
-for name in colours colours-light accent accent-light accent-busy accent-busy-light themes themes-light themes30 themes0; do run_scenario "$name" windows.status.json; done
+for name in colours colours-light accent accent-light accent-busy accent-busy-light extras extras-light extras-busy extras-busy-light themes themes-light themes30 themes0; do run_scenario "$name" windows.status.json; done
 run_scenario fail windows.status.json bin 3
 run_scenario nobin windows.status.json nobin
 run_scenario slow windows.status.json
@@ -230,18 +230,7 @@ if [[ -n $out ]] && command -v magick >/dev/null; then
   done
 fi
 
-# every string the panel uses is in en.json, and every string in en.json is used
-used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)
-used+=$'\n'$(grep -rhoE '"(error|activity)\.[a-zA-Z]+"' "$root"/plugin/*.qml | tr -d '"' | sort -u)
-used+=$'\n'$(grep -oE '"(activity|error)\.[a-zA-Z]*' "$root"/plugin/*.qml | sed 's/.*"//' | sort -u)
-for kind in look extraOn extraOff dressAll refreshStale redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
-for k in error.dress error.available error.accent; do used+=$'\n'"$k"; done
-used=$(echo "$used" | sed '/^$/d' | sort -u)
-have=$(jq -r 'keys[]' "$root/plugin/i18n/en.json" | sort -u)
-missing=$(comm -23 <(echo "$used") <(echo "$have") | grep -v '^activity\.$' | grep -v '^error\.$' || true)
-[[ -z $missing ]] || fail "panel: strings used but not in i18n/en.json: $(echo "$missing" | tr '\n' ' ')"
-unused=$(comm -13 <(echo "$used") <(echo "$have") || true)
-[[ -z $unused ]] || fail "panel: strings in i18n/en.json that nothing uses: $(echo "$unused" | tr '\n' ' ')"
+# (every string the panel uses is in en.json and every string there is used: tests/i18n.sh)
 # the manifest and the catalogue are JSON, the manifest is the plugin the installer expects
 jq -e '.id == "io.github.bmaltais.omalook-panel" and .entryPoints.barWidget == "Panel.qml" and (.kinds | index("bar-widget"))' "$root/plugin/manifest.json" >/dev/null || fail "panel: manifest.json"
 for f in "$root"/plugin/i18n/*.json; do jq -e 'type == "object"' "$f" >/dev/null || fail "panel: $f is not a JSON object"; done

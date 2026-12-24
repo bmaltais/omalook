@@ -21,6 +21,9 @@ done
 # ---- omalook against fake looks, in scratch homes
 "$root/tests/omalook.sh" || failed=1
 
+# ---- the panel's words: every string it asks for is in plugin/i18n/en.json, and every string there is asked for
+"$root/tests/i18n.sh" || failed=1
+
 # ---- the settings panel's QML, offscreen against a stub omalook (skips itself with no quickshell or no Omarchy checkout)
 "$root/tests/panel/run.sh" || failed=1
 

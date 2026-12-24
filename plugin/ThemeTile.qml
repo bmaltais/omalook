@@ -11,7 +11,7 @@ import qs.Ui
 //              the original is gone)
 //   dimmed     it cannot be used; the tooltip says why
 // The keyboard cursor and the mouse share one highlight (`hasCursor`), set by the grid that holds the tiles (ThemeGrid). The ⋯ menu
-// is a popup of three rows; what it asks comes out as `menuAction("use" | "refresh" | "remove")`.
+// is a popup of three rows; what it asks comes out as `menuAction("use" | "refresh" | "modules" | "remove")`.
 Item {
   id: root
 
@@ -232,7 +232,9 @@ Item {
   // ---- the ⋯ menu
   readonly property var menuRows: {
     var rows = [{ what: "use", text: strings.t("tile.use") }]
-    if (entry.gone !== true) rows.push({ what: "refresh", text: strings.t("tile.refresh") })
+    // "Refresh from the original" does nothing while the original is as it was, so a tile whose look files are old offers the update instead
+    if (entry.modulesStale === true) rows.push({ what: "modules", text: strings.t("tile.updateModules") })
+    if (entry.gone !== true && (entry.stale === true || entry.modulesStale !== true)) rows.push({ what: "refresh", text: strings.t("tile.refresh") })
     rows.push({ what: "remove", text: strings.t("tile.remove") })
     return rows
   }

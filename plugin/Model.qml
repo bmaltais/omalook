@@ -34,6 +34,8 @@ Item {
     return null
   }
   readonly property bool lookInstalled: lookInfo !== null && lookInfo.installState === "installed"
+  // The look's extras (label and summary are the look's own plain words); [] for stock and for a look that is not installed.
+  readonly property var extras: lookInstalled && Array.isArray(lookInfo.extras) ? lookInfo.extras : []
   readonly property bool canDress: lookInstalled && lookInfo.dress === true
   readonly property bool canAccent: canDress && lookInfo.accent === true
 
@@ -45,6 +47,8 @@ Item {
   readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || (homeDir + "/.local/share/omarchy")
   readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") || (homeDir + "/.config")
   readonly property var themeRoots: [configDir + "/omarchy/themes", omarchyPath + "/themes"]
+  // Dressed themes whose look files (the bar's and the windows' settings) are older than the look's.
+  readonly property int modulesStaleCount: dressed.filter(function(r) { return r.modulesStale === true }).length
   // Dressed themes whose source theme changed since.
   readonly property int staleCount: dressed.filter(function(r) { return r.sourceUpdated === true }).length
 
@@ -324,9 +328,10 @@ Item {
     return act("look", name, argv)
   }
 
-  function setExtra(name, on) {
+  // `label` is what the footer calls it (the extra's plain name); the command gets `name`.
+  function setExtra(name, on, label) {
     if (Validate.word(name) === "") return false
-    return act(on ? "extraOn" : "extraOff", name, ["omalook", "extras", on ? "on" : "off", name])
+    return act(on ? "extraOn" : "extraOff", label ? label : name, ["omalook", "extras", on ? "on" : "off", name])
   }
 
   // Style the themes of yours that are not styled yet (the panel shows the button when there are any).
@@ -339,6 +344,12 @@ Item {
   function refreshStale() {
     if (staleCount === 0) return false
     return act("refreshStale", "", ["omalook", "dress", "--refresh-stale"])
+  }
+
+  // Bring the look files of every dressed theme up to date (it takes no theme: omalook does them all).
+  function refreshModules() {
+    if (modulesStaleCount === 0) return false
+    return act("refreshModules", "", ["omalook", "dress", "--refresh-modules"])
   }
 
   // The three things a tile does. `entry` is a tile's entry (Validate.themeEntries, or one of the look's own themes); the

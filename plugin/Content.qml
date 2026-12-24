@@ -43,11 +43,12 @@ FocusScope {
   readonly property alias footerLine: footer
   readonly property alias refreshButton: refreshButton
   readonly property alias retryButton: retryButton
-  readonly property alias legacy: legacy
+  readonly property alias extrasLink: extrasLinkRow
   readonly property alias accentRow: accentChooser
   readonly property alias colourGrid: colourGrid
   readonly property alias themesLink: themesLinkButton
   readonly property Item themesPage: pageStack.drillPage
+  readonly property Item extrasPage: pageStack.drillPage
   readonly property int mainTileMax: 6
 
   // What is being asked, and whether the output is open. Closing the panel does not forget it; running anything does.
@@ -68,7 +69,7 @@ FocusScope {
   function closeOne() {
     if (confirmLook !== "") { confirmLook = ""; lookPicker.takeFocus(); return "question" }
     if (confirmRemove !== "") { confirmRemove = ""; return "question" }
-    if (pageStack.drilled) { confirmRemove = ""; pageStack.pop(); themesLinkButton.forceActiveFocus(); return "page" }
+    if (pageStack.drilled) { confirmRemove = ""; pageStack.pop(); (drillOpener ? drillOpener : themesLinkButton).forceActiveFocus(); return "page" }
     if (accentChooser.closeField()) return "question"
     closeRequested()
     return "card"
@@ -129,7 +130,30 @@ FocusScope {
     }
   }
   readonly property url findMoreUrl: "https://omarchy.org/themes/"
-  function openThemes() { confirmRemove = ""; pageStack.push(themesPageComp) }
+  // the control that opened the page, which gets the keyboard back when the page closes
+  property Item drillOpener: null
+  function openThemes() { confirmRemove = ""; drillOpener = themesLinkButton; pageStack.push(themesPageComp) }
+
+  // The Extras page is the other drill-in.
+  Component {
+    id: extrasPageComp
+    ExtrasPage {
+      model: root.model
+      lookLabel: root.lookName
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      onBack: root.closeOne()
+    }
+  }
+  function openExtras() { confirmRemove = ""; drillOpener = extrasLinkRow; pageStack.push(extrasPageComp) }
+  // what is on, in words: "Taskbar", "Taskbar and Alt+Tab switcher", "Taskbar, Floating windows and 3 more"
+  readonly property string extrasSummary: {
+    var on = model.extras.filter(function(e) { return e.state === "on" }).map(Validate.extraLabel)
+    if (on.length === 0) return strings.t("extras.allOff")
+    if (on.length === 1) return on[0]
+    if (on.length === 2) return strings.t("list.and").arg(on[0]).arg(on[1])
+    return strings.t("list.andMore").arg(on[0] + ", " + on[1]).arg(Commons.I18n.formatNumber(on.length - 2))
+  }
 
   // "Windows 11 · Eighties Diva": the look, and the colours in use
   readonly property string caption: {
@@ -148,16 +172,29 @@ FocusScope {
     var text = strings.t("activity." + activity.kind)
     return text.indexOf("%1") < 0 ? text : text.arg(name)
   }
-  // The footer line: the look and the theme have words of their own, the rest use one wording
+  // The footer line: the look, a theme and an extra have words of their own, the rest use one wording
   function statusLine(activity, code, busy) {
     var kind = activity ? activity.kind : ""
-    var name = kind === "look" ? lookLabel(activity.arg) : (kind === "use" ? activity.arg : "")
+    var on = kind === "extraOn"
+    var isExtra = on || kind === "extraOff"
+    var name = kind === "look" ? lookLabel(activity.arg) : (kind === "use" || isExtra ? activity.arg : "")
     var label = activityLabel(activity)
-    if (busy) return kind === "look" ? strings.t("status.switching").arg(name) : (activity ? strings.t("status.working").arg(label) : "")
+    if (busy) {
+      if (kind === "look") return strings.t("status.switching").arg(name)
+      if (isExtra) return (on ? strings.t("status.turningOn") : strings.t("status.turningOff")).arg(name)
+      return activity ? strings.t("status.working").arg(label) : ""
+    }
     if (code === 124 || code === 137) return strings.t("status.timedOut").arg(label)
     if (code === model.codeInterrupted) return strings.t("status.interrupted").arg(label)
-    if (code === 0) return kind === "look" || kind === "use" ? strings.t("status.inUse").arg(name) : strings.t("status.done").arg(label)
-    return kind === "look" ? strings.t("status.couldntSwitch").arg(name) : (kind === "use" ? strings.t("status.couldntUse").arg(name) : strings.t("status.failed").arg(label))
+    if (code === 0) {
+      if (kind === "look" || kind === "use") return strings.t("status.inUse").arg(name)
+      if (isExtra) return (on ? strings.t("status.isOn") : strings.t("status.isOff")).arg(name)
+      return strings.t("status.done").arg(label)
+    }
+    if (kind === "look") return strings.t("status.couldntSwitch").arg(name)
+    if (kind === "use") return strings.t("status.couldntUse").arg(name)
+    if (isExtra) return (on ? strings.t("status.couldntTurnOn") : strings.t("status.couldntTurnOff")).arg(name)
+    return strings.t("status.failed").arg(label)
   }
 
   Connections {
@@ -512,14 +549,16 @@ FocusScope {
           onSubmitted: root.returnItem = accentChooser.group
         }
 
-        // ---- extras: the old section, until step 5 replaces it
-        Legacy {
-          id: legacy
-          visible: root.model.loaded
+        // ---- the extras: one row that opens their page
+        ExtrasLink {
+          id: extrasLinkRow
+          visible: root.model.loaded && root.model.extras.length > 0
           width: parent.width
-          model: root.model
+          enabled: !root.busy
+          summary: root.extrasSummary
           foreground: root.foreground
           fontFamily: root.fontFamily
+          onOpened: root.openExtras()
         }
       }
     }
