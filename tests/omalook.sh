@@ -1116,5 +1116,23 @@ jq '.tagline = "changed"' "$scratch/builtin/one.json" >"$scratch/pins/one.json"
 "$root/scripts/check-pins" "$scratch/pins" "$scratch/repos/one" >"$scratch/out" 2>&1 && fail "check-pins passed an entry that differs from the repo's omalook.json"
 grep -q 'differs from omalook.json' "$scratch/out" || fail "check-pins: no message for a differing entry: $(cat "$scratch/out")"
 
+# ... and warns (exit 0) when the repo's origin/main is ahead of the pin or does not hold it; offline (no remote) it says so
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/repos/one" >"$scratch/out" 2>&1
+grep -q '^note: one: could not reach the remote' "$scratch/out" || fail "check-pins: no 'could not reach the remote' with no remote: $(cat "$scratch/out")"
+grep -q '^warn' "$scratch/out" && fail "check-pins: warned with no remote: $(cat "$scratch/out")"
+git clone -q "file://$scratch/repos/one" "$scratch/clones/one" 2>/dev/null || fail "check-pins: scratch clone failed"
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/clones/one" >"$scratch/out" 2>&1 || fail "check-pins failed on an equal pin: $(cat "$scratch/out")"
+[[ ! -s $scratch/out ]] || fail "check-pins: output for a pin equal to main: $(cat "$scratch/out")"
+echo more >"$scratch/repos/one/more.txt" && git -C "$scratch/repos/one" add -A && git -C "$scratch/repos/one" commit -q -m more
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/clones/one" >"$scratch/out" 2>&1 || fail "check-pins failed (not just warned) on a pin behind main: $(cat "$scratch/out")"
+grep -q "^warn: one main is 1 commit ahead of its pin (${commit_one:0:7}.*): run scripts/pin one $scratch/clones/one\$" "$scratch/out" || fail "check-pins: no warning for a pin behind main: $(cat "$scratch/out")"
+echo more2 >>"$scratch/repos/one/more.txt" && git -C "$scratch/repos/one" commit -q -am more2
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/clones/one" >"$scratch/out" 2>&1 || fail "check-pins failed on a pin 2 behind main"
+grep -q '^warn: one main is 2 commits ahead' "$scratch/out" || fail "check-pins: plural warning missing: $(cat "$scratch/out")"
+# the pin is a commit main does not hold (main was rewritten): a warning naming it, still exit 0
+git -C "$scratch/repos/one" checkout -q --orphan rewritten && git -C "$scratch/repos/one" commit -q -m rewritten && git -C "$scratch/repos/one" branch -q -M main
+"$root/scripts/check-pins" "$scratch/builtin" "$scratch/clones/one" >"$scratch/out" 2>&1 || fail "check-pins failed on a diverged pin: $(cat "$scratch/out")"
+grep -q "^warn: one: the pin $commit_one is not in the history of one main" "$scratch/out" || fail "check-pins: no warning for a diverged pin: $(cat "$scratch/out")"
+
 ((failed == 0)) && echo "omalook tests: ok"
 exit "$failed"

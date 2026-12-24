@@ -2,6 +2,9 @@
 # scripts/check-pins [LOOKS-DIR [REPO-DIR...]]: each look's repo that sits on this machine must hold the pinned commit, and the
 # omalook.json there at that commit must be the look's entry (what scripts/pin writes). A repo that is not on this machine is
 # skipped; a repo that is here without the pinned commit FAILS (fetch it: `git -C REPO fetch`), since it cannot be checked.
+# Then it fetches `origin main` of that repo (read-only: remote-tracking refs only, 15 s limit, no prompt) and WARNS, exit status
+# unchanged, when main is ahead of the pin (run scripts/pin) or the pin is not on main's history (rewritten or diverged). With no
+# remote or no network it says "could not reach the remote" and goes on.
 # Default LOOKS-DIR is looks/, default repos are ~/github/omadows and ~/github/omatosh. Exit 1 on any failure.
 set -u
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -11,6 +14,23 @@ repos=("$@")
 ((${#repos[@]})) || repos=("$HOME/github/omadows" "$HOME/github/omatosh")
 failed=0
 fail() { echo "FAIL: $*"; failed=1; }
+warn() { echo "warn: $*"; }
+
+# drift NAME REPO COMMIT: warn when REPO's origin/main has moved past the pin
+drift() {
+  local name=$1 repo=$2 commit=$3 rname n
+  rname=$(basename "$repo")
+  if ! GIT_TERMINAL_PROMPT=0 timeout 15 git -C "$repo" fetch --quiet origin main >/dev/null 2>&1 ||
+    ! git -C "$repo" rev-parse --verify --quiet origin/main >/dev/null; then
+    echo "note: $name: could not reach the remote of $repo, so whether $rname main is ahead of its pin is not checked"
+    return
+  fi
+  git -C "$repo" merge-base --is-ancestor "$commit" origin/main 2>/dev/null ||
+    { warn "$name: the pin $commit is not in the history of $rname main (rewritten or diverged): run scripts/pin $name $repo"; return; }
+  n=$(git -C "$repo" rev-list --count "$commit..origin/main")
+  ((n == 0)) && return
+  warn "$rname main is $n commit$([[ $n == 1 ]] || echo s) ahead of its pin ($(git -C "$repo" rev-parse --short "$commit")..$(git -C "$repo" rev-parse --short origin/main)): run scripts/pin $name $repo"
+}
 
 for f in "$looks"/*.json; do
   [[ -e $f ]] || continue
@@ -25,6 +45,7 @@ for f in "$looks"/*.json; do
     fi
     diff <(git -C "$repo" show "$commit:omalook.json" 2>/dev/null | jq -S .) <(jq -S 'del(.source.commit)' "$f") >/dev/null ||
       fail "$name: $f differs from omalook.json of $repo at the pinned commit (scripts/pin $name $repo)"
+    drift "$name" "$repo" "$commit"
   done
 done
 exit "$failed"
