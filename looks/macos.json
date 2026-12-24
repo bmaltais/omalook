@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omatosh",
-    "commit": "e8eb9cc531df690a09f0469228471724eba96cc0"
+    "commit": "f64d83e6305c06126fab36530360ca7fad805f1c"
   },
   "install": [
     "./install.sh",
