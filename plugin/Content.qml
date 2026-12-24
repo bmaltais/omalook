@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Validate.js" as Validate
+import "Scroll.js" as Scroll
 
 // The card of the panel: a header, the page (a PageStack: the main page, and room for drill-in pages), and a footer that says
 // what runs and how the last thing went. It shows what Model read from omalook and calls Model's actions; it keeps nothing
@@ -43,9 +44,14 @@ FocusScope {
   readonly property alias refreshButton: refreshButton
   readonly property alias retryButton: retryButton
   readonly property alias legacy: legacy
+  readonly property alias colourGrid: colourGrid
+  readonly property alias themesLink: themesLinkButton
+  readonly property Item themesPage: pageStack.drillPage
+  readonly property int mainTileMax: 6
 
   // What is being asked, and whether the output is open. Closing the panel does not forget it; running anything does.
   property string confirmLook: ""
+  property string confirmRemove: ""      // the key of the theme asked about ("Remove…"), or ""
   property bool outputShown: false
   property bool errorDetailsShown: false
   // A success stays in the footer this long (ms); a failure stays until the next command.
@@ -60,7 +66,8 @@ FocusScope {
   // Escape closes what was opened last: the question, then a drill-in page, then the card.
   function closeOne() {
     if (confirmLook !== "") { confirmLook = ""; lookPicker.takeFocus(); return "question" }
-    if (pageStack.drilled) { pageStack.pop(); root.forceActiveFocus(); return "page" }
+    if (confirmRemove !== "") { confirmRemove = ""; return "question" }
+    if (pageStack.drilled) { confirmRemove = ""; pageStack.pop(); themesLinkButton.forceActiveFocus(); return "page" }
     closeRequested()
     return "card"
   }
@@ -72,6 +79,48 @@ FocusScope {
     for (var i = 0; i < looks.length; i++) if (looks[i].name === name) return labelOf(looks[i])
     return name
   }
+
+  // ---- the colours grid
+  readonly property string lookName: model.loaded ? lookLabel(model.status.look) : ""
+  // the look's own Dark and Light, as tiles
+  readonly property var ownEntries: {
+    var info = model.lookInfo
+    if (!model.lookInstalled || !info || !info.ownThemes) return []
+    var out = []
+    var inUse = model.status.activeTheme
+    var kinds = [["dark", strings.t("colours.ownDark")], ["light", strings.t("colours.ownLight")]]
+    for (var i = 0; i < kinds.length; i++) {
+      var t = info.ownThemes[kinds[i][0]]
+      if (!t || typeof t.name !== "string" || Validate.themeName(t.name) === "") continue
+      out.push({ key: "own:" + kinds[i][0], source: t.name, label: kinds[i][1].arg(lookName), origin: "user", preview: null,
+                 palette: t.palette, dressed: true, useName: t.name, canDress: false, active: inUse === t.name, own: true, blocked: false,
+                 reason: "", isNew: false, stale: false, gone: false, links: 0, modulesStale: false })
+    }
+    return out
+  }
+  readonly property var tiles: Validate.mainTiles(ownEntries, model.themes, mainTileMax)
+  readonly property bool coloursShown: model.loaded && model.lookInstalled && tiles.length > 0
+  // the theme whose command runs now (the activity names it as the footer says it)
+  readonly property string workingTheme: model.activity && ["use", "redress", "remove"].indexOf(model.activity.kind) >= 0 ? model.activity.arg : ""
+
+  // The Themes page is a drill-in of the main one.
+  Component {
+    id: themesPageComp
+    ThemesPage {
+      model: root.model
+      lookLabel: root.lookName
+      workingLabel: root.workingTheme
+      confirmRemove: root.confirmRemove
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      onBack: { root.confirmRemove = ""; root.closeOne() }
+      onFindMore: Qt.openUrlExternally(root.findMoreUrl)
+      onRemoveAsked: function(key) { root.confirmRemove = key }
+      onRemoveCancelled: root.confirmRemove = ""
+    }
+  }
+  readonly property url findMoreUrl: "https://omarchy.org/themes/"
+  function openThemes() { confirmRemove = ""; pageStack.push(themesPageComp) }
 
   // "Windows 11 · Eighties Diva": the look, and the colours in use
   readonly property string caption: {
@@ -86,14 +135,14 @@ FocusScope {
 
   function activityLabel(activity) {
     if (!activity) return ""
-    var name = activity.kind === "look" ? lookLabel(activity.arg) : (activity.kind === "use" ? Validate.prettyName(activity.arg) : activity.arg)
+    var name = activity.kind === "look" ? lookLabel(activity.arg) : activity.arg
     var text = strings.t("activity." + activity.kind)
     return text.indexOf("%1") < 0 ? text : text.arg(name)
   }
   // The footer line: the look and the theme have words of their own, the rest use one wording
   function statusLine(activity, code, busy) {
     var kind = activity ? activity.kind : ""
-    var name = kind === "look" ? lookLabel(activity.arg) : (kind === "use" ? Validate.prettyName(activity.arg) : "")
+    var name = kind === "look" ? lookLabel(activity.arg) : (kind === "use" ? activity.arg : "")
     var label = activityLabel(activity)
     if (busy) return kind === "look" ? strings.t("status.switching").arg(name) : (activity ? strings.t("status.working").arg(label) : "")
     if (code === 124 || code === 137) return strings.t("status.timedOut").arg(label)
@@ -106,6 +155,7 @@ FocusScope {
     target: root.model
     function onActivityChanged() {
       root.confirmLook = ""
+      root.confirmRemove = ""
       if (root.model.activity !== null && root.returnItem === null && root.Window.window) root.returnItem = root.Window.window.activeFocusItem
     }
     function onLastActivityChanged() { Qt.callLater(root.noteResult) }
@@ -130,18 +180,9 @@ FocusScope {
     else if (!root.activeFocus) root.forceActiveFocus()
   }
 
-  // Keep the control that has the keyboard in view.
+  // Keep the control that has the keyboard in view, on the main page or on the page drilled into.
   function reveal(item) {
-    if (!item || !flick.contentItem) return
-    for (var up = item; up; up = up.parent) {
-      if (up === flick.contentItem) {
-        var top = item.mapToItem(flick.contentItem, 0, 0).y
-        var bottom = top + item.height
-        if (top < flick.contentY) flick.contentY = Math.max(0, top - Style.spacing.lg)
-        else if (bottom > flick.contentY + flick.height) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, bottom - flick.height + Style.spacing.lg))
-        return
-      }
-    }
+    if (!Scroll.revealIn(flick, item, Style.spacing.lg) && pageStack.drillPage) Scroll.revealIn(pageStack.drillPage.scroller, item, Style.spacing.lg)
   }
   Connections {
     target: root.Window.window
@@ -396,7 +437,52 @@ FocusScope {
           font.pixelSize: Style.font.caption
         }
 
-        // ---- extras, themes and accent: the old sections, until steps 3 to 5 replace them
+        // ---- the colours: the look's own two, the theme in use, the best of the others, and the way in to all of them
+        PanelSectionHeader {
+          visible: root.coloursShown
+          width: parent.width
+          text: strings.t("colours.header").toUpperCase()
+          font.letterSpacing: 1.2
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        ThemeGrid {
+          id: colourGrid
+          visible: root.coloursShown
+          width: parent.width
+          enabled: !root.busy
+          entries: root.tiles
+          model: root.model
+          roots: root.model.themeRoots
+          lookLabel: root.lookName
+          workingLabel: root.workingTheme
+          confirmRemove: root.confirmRemove
+          scroller: flick
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onRemoveAsked: function(key) { root.confirmRemove = key }
+          onRemoveCancelled: root.confirmRemove = ""
+        }
+        Item {
+          width: parent.width
+          height: themesLinkButton.height
+          visible: root.coloursShown && root.model.canDress
+          Button {
+            id: themesLinkButton
+            anchors.right: parent.right
+            bordered: true
+            focusable: true
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            fontSize: Style.font.bodySmall
+            enabled: !root.busy
+            opacity: enabled ? 1 : 0.45
+            text: strings.t("colours.all").arg(Commons.I18n.formatNumber(root.model.themes.length)) + "  ›"
+            onClicked: root.openThemes()
+          }
+        }
+
+        // ---- extras and accent: the old sections, until steps 4 and 5 replace them
         Legacy {
           id: legacy
           visible: root.model.loaded

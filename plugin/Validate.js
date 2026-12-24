@@ -18,6 +18,19 @@ function previewPath(text) {
   return text
 }
 
+// A theme's preview picture: previewPath, and under one of `roots` (the folders omalook reads themes from: the user's
+// ~/.config/omarchy/themes and $OMARCHY_PATH/themes). omalook gives the real path of the file, so a picture anywhere else is
+// not a theme's: nothing is loaded and the tile draws its palette.
+function themePreviewPath(text, roots) {
+  var path = previewPath(text)
+  if (path === "" || !roots || typeof roots.length !== "number") return ""
+  for (var i = 0; i < roots.length; i++) {
+    var root = typeof roots[i] === "string" ? roots[i].replace(/\/+$/, "") : ""
+    if (root.length > 1 && root[0] === "/" && path.indexOf(root + "/") === 0) return path
+  }
+  return ""
+}
+
 // A theme's palette as `omalook dress --list|--available --json` gives it: { background, surface, foreground, accent, colors } with
 // every colour checked by hexColor, or null when there is no palette, or no usable background. A colour that is not one becomes
 // the background's, and colors keeps its valid entries (at most six), so a wrong answer cannot become a binding error.
@@ -79,4 +92,89 @@ function tail(text, lines, chars) {
 // JSON of a command's output, or null.
 function parseJson(text) {
   try { return JSON.parse(String(text)) } catch (e) { return null }
+}
+
+// ---- the themes of a look that dresses them: one entry per source theme (what `dress --available --json` lists), plus a dressed
+// theme whose source is gone (it can still be used). An entry is what a ThemeTile draws:
+//   key, source, label (the pretty name), origin ("user" or "omarchy"), preview, palette, dressed, useName (the dressed theme's
+//   folder, "" when not dressed yet), active, isNew (yours and not dressed yet), blocked + reason (cannot be dressed), stale (the
+//   original changed), gone (the original is not installed), links (broken wallpaper links), modulesStale, own (false here).
+function themeEntries(available, dressed, activeTheme) {
+  activeTheme = typeof activeTheme === "string" ? activeTheme : ""
+  var byName = Object.create(null)
+  var used = Object.create(null)
+  var list = []
+  dressed.forEach(function(d) { byName[d.name] = d })
+  var build = function(key, source, origin, a, d, useName) {
+    var canDress = a ? a.canDress !== false : false
+    var dressedNow = useName !== ""
+    // in use: the theme the status names (a dressed theme by its folder, a plain one by its own name)
+    var active = activeTheme !== "" && (useName === activeTheme || (!dressedNow && source === activeTheme))
+    return {
+      key: key, source: source, label: prettyName(source), origin: origin,
+      preview: (a && a.preview) || (d && d.preview) || null, palette: (a && a.palette) || (d && d.palette) || null,
+      dressed: dressedNow, useName: useName, canDress: canDress, active: active, own: false,
+      blocked: !dressedNow && !canDress, reason: a && a.reason ? String(a.reason) : "",
+      isNew: origin === "user" && !dressedNow && canDress,
+      stale: d !== null && d.sourceUpdated === true, gone: d !== null && d.sourceInstalled === false,
+      links: d !== null && Number(d.brokenLinks) > 0 ? Number(d.brokenLinks) : 0, modulesStale: d !== null && d.modulesStale === true
+    }
+  }
+  available.forEach(function(a) {
+    var as = typeof a.dressedAs === "string" && themeName(a.dressedAs) !== "" ? a.dressedAs : ""
+    if (as !== "") used[as] = true
+    list.push(build("source:" + a.name, a.name, a.origin === "user" ? "user" : "omarchy", a, as !== "" && byName[as] ? byName[as] : null, as))
+  })
+  dressed.forEach(function(d) {
+    if (used[d.name]) return
+    list.push(build("dressed:" + d.name, typeof d.source === "string" && themeName(d.source) !== "" ? d.source : d.name, "user", null, d, d.name))
+  })
+  return list
+}
+
+// in use first, then dressed (ready), then yours and new, then the rest, then a dressed one whose original is gone, then the ones
+// that cannot be used; by name inside each
+function themeRank(e) { return e.active ? 0 : (e.gone ? 4 : (e.dressed ? 1 : (e.blocked ? 5 : (e.isNew ? 2 : 3)))) }
+function sortThemes(list) {
+  return list.slice().sort(function(a, b) { return themeRank(a) - themeRank(b) || a.label.toLowerCase().localeCompare(b.label.toLowerCase()) })
+}
+
+// The tiles of the main page: the look's own (given first), then the theme in use, then the best of the others, `max` in all.
+function mainTiles(own, themes, max) {
+  var out = own.slice(0, max)
+  return out.concat(sortThemes(themes).slice(0, Math.max(0, max - out.length)))
+}
+
+// does a theme match what was typed in the filter (its name, or the folder it is made from)
+function themeMatches(entry, query) {
+  var q = String(query).trim().toLowerCase()
+  return q === "" || entry.label.toLowerCase().indexOf(q) >= 0 || entry.source.toLowerCase().indexOf(q) >= 0
+}
+
+// The direction word of an arrow, Home or End key (a Qt.Key_ value), or "".
+function keyDirection(key) {
+  switch (key) {
+    case Qt.Key_Left: return "left"
+    case Qt.Key_Right: return "right"
+    case Qt.Key_Up: return "up"
+    case Qt.Key_Down: return "down"
+    case Qt.Key_Home: return "home"
+    case Qt.Key_End: return "end"
+  }
+  return ""
+}
+
+// Where a cursor goes in a grid of `count` items, `columns` to a row, for "left", "right", "up", "down", "home" or "end"; -1 when
+// the word is none of them. Down from a column the last row lacks goes to the last item.
+function gridMove(dir, cursor, count, columns) {
+  var last = count - 1
+  switch (dir) {
+    case "left": return Math.max(0, cursor - 1)
+    case "right": return Math.min(last, cursor + 1)
+    case "up": return cursor - columns >= 0 ? cursor - columns : cursor
+    case "down": return cursor + columns <= last ? cursor + columns : (Math.floor(cursor / columns) < Math.floor(last / columns) ? last : cursor)
+    case "home": return 0
+    case "end": return last
+  }
+  return -1
 }

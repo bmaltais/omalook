@@ -5,7 +5,7 @@ import qs.Ui
 import "Validate.js" as Validate
 
 // The small picture of one theme in the Themes lists. `kind` is what it was given to draw, in this order:
-//   preview  a checked picture file (omalook's `preview`: an absolute png, jpg or webp path), cropped to fill. The palette tile
+//   preview  a checked picture file (omalook's `preview`: an absolute png, jpg or webp path inside `roots`), cropped to fill. The palette tile
 //            (or the plain one) is drawn under it, so it shows while the picture loads and stays if the picture fails.
 //   palette  the theme's colours (omalook's `palette`): its background, the accent as a larger dot, the six colours as dots.
 //   plain    neither: a neutral tile.
@@ -15,8 +15,9 @@ Item {
 
   property var preview: null              // omalook's `preview`: an absolute path or null
   property var colourSet: null             // omalook's `palette`: { background, surface, foreground, accent, colors[] } or null
+  property var roots: []                   // the folders a theme's picture may be in (Model.themeRoots); a picture elsewhere is not loaded
 
-  readonly property string path: Validate.previewPath(preview)
+  readonly property string path: Validate.themePreviewPath(preview, roots)
   readonly property var colours: Validate.palette(colourSet)
   readonly property string kind: path !== "" ? "preview" : (colours !== null ? "palette" : "plain")
   readonly property bool imageShown: pictureLoader.item !== null && pictureLoader.item.status === Image.Ready

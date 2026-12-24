@@ -200,32 +200,37 @@ then the card.
    column the last row lacks goes to the last card), Home and End go to the first and the last, Enter or Space press, and the
    page scrolls to keep the card in view. When a command ends the keyboard goes back to what was pressed.
    With no look in use ("stock") the page is the same, with the Omarchy card marked; the sections
-   below the cards (extras, themes, accent) are empty, as stock has no extras and nothing to dress, and the line under the
+   below the cards (colours, extras, accent) are empty, as stock has no extras and nothing to dress, and the line under the
    cards says that Omarchy's own style is what you have now. Pressing the card already in use does nothing.
-2. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
+2. **Colours** (a look that is installed; not for stock): a grid of at most six picture tiles, three to a row: the look's own
+   Dark and Light (drawn from their `palette`, named "Windows 11 Dark"), then the theme in use, then the best of the others
+   (dressed ones first, then yours that are new, then the rest), and *All themes (N) ›* under it, which opens the Themes page. A look
+   that cannot dress themes shows only its own two tiles. A tile is a theme's `preview` picture, cropped to fill, when omalook
+   gave a path that loads and sits under `~/.config/omarchy/themes` or `$OMARCHY_PATH/themes` (a picture anywhere else is not
+   loaded); else its palette (background, the accent as a larger dot, the six colours); else a plain tile. The palette also
+   stays under a picture that fails to load. The theme in use has the 2 px accent ring and a check. Badges at the top right: NEW
+   (yours, not styled for the look yet: *Use* styles it first), ↻ (the original changed), `!` (broken wallpaper links, the look's
+   files out of date, or the original is gone); a theme that cannot be styled is dimmed and its tooltip says why. A dressed theme
+   that is not in use has a ⋯ menu (hover, the Menu key or Shift+F10, or a right click): *Use*, *Refresh from the original*
+   (`omalook dress SOURCE`) and *Remove…* (an inline question: "Remove the Windows 11 copy of Nord? The original stays installed.";
+   `omalook dress --remove`). A click, or Enter or Space, uses the theme: a dressed theme runs `omarchy theme set NAME`, one that is
+   not dressed yet runs `omalook dress SOURCE --use` (dress, then set, in one busy state). The tiles are one Tab stop with the same
+   keys as the look cards. One tile per source theme comes from `dress --available --json` (joined with `dress --list --json` for
+   what is wrong with each copy), plus a dressed theme whose original is gone.
+3. **Themes page** (*All themes*; Escape or ‹ goes back): *Themes for Windows 11* and *Find more ↗* (omarchy.org/themes in your
+   browser), a filter (name or folder), a bar that is there only when it has something to say, *N new themes* with *Get them ready*
+   (`omalook dress --all`) and *N changed* with *Refresh* (`omalook dress --refresh-stale`), *Your themes* and *Omarchy themes*
+   as grids of the same tiles, and *Add from a link* (`omalook dress --install URL`, checked before it runs).
+4. **Footer**: idle it is empty, or says "Windows 11 is in use" for four seconds after a switch; while a command runs it is a
    spinner and what runs ("Switching to macOS…"); a failure ("Couldn't switch to macOS") takes the urgent colour and stays until
    the next command. *Details* opens the exit status and the tail of the command's output.
-3. **States**: grey blocks while the first read is pending; when the first read fails the page is replaced by *Can't reach
+5. **States**: grey blocks while the first read is pending; when the first read fails the page is replaced by *Can't reach
    omalook* with *Try again* and *Details*.
 
-Below the Look section the panel still has its earlier sections, as they were, until the redesign replaces them one by one
+Below the Colours section the panel still has its earlier sections, as they were, until the redesign replaces them one by one
 (`plugin/Legacy.qml`):
 
 - **Extras** of the current look: a switch each, with its description; one that is yours is shown on and cannot be changed.
-- **Themes** (only for a look that dresses themes). A hint says that themes installed from the Omarchy marketplace
-  (`omarchy theme install`, the Super+Space menu) arrive undressed, and that the `redress` extra dresses them automatically (the
-  raw theme shows for a moment first). Every theme in both lists has a small picture (`ThemeThumb`): its `preview` image,
-  cropped to fill, when omalook gave a path that loads; else a tile painted from its `palette` (background, the accent as a
-  larger dot, the six colours as dots); else a plain tile. The palette tile also stays under a picture that fails to load.
-  - *Not dressed yet*: the themes you installed that are not dressed, each with *Dress* (`omalook dress NAME`); one that
-    cannot be dressed says why, in red, and its button is off. *Dress all* (`omalook dress --all`) appears when two or more
-    can be dressed.
-  - *Dressed*: the dressed themes with what they are made from and what is wrong with them (the source changed, is gone, has
-    broken wallpaper links, or the look's files are out of date), and *Use* (`omarchy theme set`), *Re-dress* and *Remove*
-    (asked twice; not for the active theme). When any source changed, *Update N dressed themes*
-    (`omalook dress --refresh-stale`) is at the top.
-  - *Install a theme from a git URL* runs `omalook dress --install`; *Dress a theme you have* lists Omarchy's own themes that
-    are not dressed yet. Both lists come from `dress --available`: the panel scans no folder itself.
 - **Accent colour** (a look that dresses themes and has an accent command): the mode and the colour, the contrast of each
   theme, a `#rrggbb` field checked before anything runs, *From the wallpaper* and *Reset*.
 

@@ -117,6 +117,8 @@ fix=$scratch/fixtures
 mkdir -p "$fix"
 run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   local name=$1 fixture=$2 bin=${3:-bin} code=${4:-}
+  # PANEL_ONLY="name name": run only these scenarios (while working on one)
+  [[ -z ${PANEL_ONLY:-} || " $PANEL_ONLY " == *" $name "* ]] || return 0
   local home=$scratch/home-$name state=$scratch/state-$name log=$scratch/$name.log path
   local avail_file=available.json fixpath=$here/fixtures/$fixture viewport=
   [[ $fixture != /* ]] || fixpath=$fixture
@@ -130,9 +132,22 @@ run_scenario() { # run_scenario NAME STATUS-FIXTURE [bin|nobin] [exit code]
   cp "$fixpath" "$state/status.json"
   cp "$here/fixtures/dressed.json" "$here/fixtures/accent.json" "$state/"
   cp "$here/fixtures/$avail_file" "$state/available.json"
-  # the Themes lists' pictures: a real preview for the first dressed theme and for zen, a path that is not a file for the second, and no palette for the third
-  jq --arg p "$fix/preview.png" --arg m "$fix/missing.png" 'to_entries | map(.value + (if .key == 0 then {preview: $p} elif .key == 1 then {preview: $m} else {palette: null} end)) ' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json"
-  jq --arg p "$fix/preview.png" 'map(if .name == "zen" then .preview = $p else . end)' "$state/available.json" >"$state/available.new" && mv "$state/available.new" "$state/available.json"
+  # The theme tiles' pictures. A theme's picture is loaded only from the folders themes live in (here $home/.config/omarchy/themes):
+  # a real picture there for windows-frost and for zen, a path that is not a file for windows-sleighride, and for `mine` a real
+  # picture that is outside those folders, which must not be loaded.
+  mkdir -p "$home/.config/omarchy/themes/frost" "$home/.config/omarchy/themes/zen"
+  cp "$fix/preview.png" "$home/.config/omarchy/themes/frost/preview.png"
+  cp "$fix/preview.png" "$home/.config/omarchy/themes/zen/preview.png"
+  jq --arg p "$home/.config/omarchy/themes/frost/preview.png" --arg m "$home/.config/omarchy/themes/sleighride/preview.png" 'to_entries | map(.value + (if .key == 0 then {preview: $p} elif .key == 1 then {preview: $m} else {palette: null} end)) ' "$state/dressed.json" >"$state/dressed.new" && mv "$state/dressed.new" "$state/dressed.json"
+  jq --arg p "$home/.config/omarchy/themes/zen/preview.png" --arg o "$fix/preview.png" 'map(if .name == "zen" then .preview = $p elif .name == "mine" then .preview = $o else . end)' "$state/available.json" >"$state/available.new" && mv "$state/available.new" "$state/available.json"
+  # a longer list (themes30) and none at all (themes0)
+  if [[ $name == themes30 ]]; then
+    jq '. as $all | $all + [range(0; 24) as $i | ($all[2] | .name = ("extra-" + ($i | tostring)) | .origin = (if $i % 3 == 0 then "user" else "omarchy" end) | .dressed = ($i % 2 == 0) | .dressedAs = (if $i % 2 == 0 then "windows-extra-\($i)" else null end) | .active = false)]' "$state/available.json" >"$state/available.new" && mv "$state/available.new" "$state/available.json"
+  elif [[ $name == themes0 ]]; then
+    echo '[]' >"$state/available.json"; echo '[]' >"$state/dressed.json"
+  fi
+  # the panel's own theme: dark, or light for the scenarios that end in -light
+  [[ $name != *-light ]] || cp "$here/fixtures/theme-light/colors.toml" "$home/.local/state/omarchy/current/theme/colors.toml"
   [[ -z $code ]] || echo "$code" >"$state/exit"
   [[ $name != slow ]] || echo 2 >"$state/slow"
   [[ $name != busy ]] || echo 2 >"$state/hold"
@@ -180,11 +195,15 @@ for spec in "scale1:harbor" "scale4:harbor orchard glass ghost" "scale9:harbor o
     "$here/fixtures/windows.status.json" >"$fix/${spec%%:*}.status.json"
 done
 
+# a look that cannot dress themes: only its own two tiles
+jq '(.looks[] | select(.name == "windows") | .dress) = false' "$here/fixtures/windows.status.json" >"$fix/nodress.status.json"
 run_scenario windows windows.status.json
-state=$PANEL_LAST_STATE
-[[ ! -e $scratch/pwned && ! -e $scratch/home-windows/pwned && ! -e pwned ]] || fail "panel: a theme name was run by a shell"
-[[ $(wc -l <"$state/calls.jsonl") -ge 15 ]] || fail "panel: too few commands were recorded"
+state=${PANEL_LAST_STATE:-}
+[[ -z $state ]] || [[ ! -e $scratch/pwned && ! -e $scratch/home-windows/pwned && ! -e pwned ]] || fail "panel: a theme name was run by a shell"
+[[ -z $state || $(wc -l <"$state/calls.jsonl") -ge 15 ]] || fail "panel: too few commands were recorded"
 run_scenario macos macos.status.json
+run_scenario nodress "$fix/nodress.status.json"
+for name in colours colours-light themes themes-light themes30 themes0; do run_scenario "$name" windows.status.json; done
 run_scenario fail windows.status.json bin 3
 run_scenario nobin windows.status.json nobin
 run_scenario slow windows.status.json
@@ -201,11 +220,21 @@ run_scenario old windows.status.json
 run_scenario reread windows.status.json
 for name in scale1 scale4 scale9 scroll9; do run_scenario "$name" "$fix/$name.status.json"; done
 
+# a picture of a card with a menu open comes in two files: the card and the menu (NAME.menu-X-Y.png); put them together when we can
+if [[ -n $out ]] && command -v magick >/dev/null; then
+  for menu in "$out"/*.menu-*-*.png; do
+    [[ -e $menu ]] || continue
+    base=${menu%.menu-*}
+    pos=${menu##*.menu-}; pos=${pos%.png}
+    magick "$base.png" "$menu" -geometry "+${pos%-*}+${pos#*-}" -composite "$base.png" && rm -f "$menu"
+  done
+fi
+
 # every string the panel uses is in en.json, and every string in en.json is used
 used=$(grep -rhoE 'strings\.tn?\("[a-zA-Z.]+"' "$root"/plugin/*.qml | sed -E 's/.*\("//; s/"$//' | sort -u)
 used+=$'\n'$(grep -rhoE '"(error|activity)\.[a-zA-Z]+"' "$root"/plugin/*.qml | tr -d '"' | sort -u)
 used+=$'\n'$(grep -oE '"(activity|error)\.[a-zA-Z]*' "$root"/plugin/*.qml | sed 's/.*"//' | sort -u)
-for kind in look extraOn extraOff dress dressAll refreshStale redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
+for kind in look extraOn extraOff dressAll refreshStale redress use remove install accent accentWallpaper accentReset; do used+=$'\n'"activity.$kind"; done
 for k in error.dress error.available error.accent; do used+=$'\n'"$k"; done
 used=$(echo "$used" | sed '/^$/d' | sort -u)
 have=$(jq -r 'keys[]' "$root/plugin/i18n/en.json" | sort -u)

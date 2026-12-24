@@ -97,14 +97,8 @@ FocusScope {
   function press(key) {
     var count = entries.length
     if (count === 0) return false
-    var last = count - 1
-    if (key === Qt.Key_Left) cursor = Math.max(0, cursor - 1)
-    else if (key === Qt.Key_Right) cursor = Math.min(last, cursor + 1)
-    else if (key === Qt.Key_Up) cursor = cursor - columns >= 0 ? cursor - columns : cursor
-    // down a row; from a column the last row does not reach, to the last card
-    else if (key === Qt.Key_Down) cursor = cursor + columns <= last ? cursor + columns : (Math.floor(cursor / columns) < Math.floor(last / columns) ? last : cursor)
-    else if (key === Qt.Key_Home) cursor = 0
-    else if (key === Qt.Key_End) cursor = last
+    var dir = Validate.keyDirection(key)
+    if (dir !== "") cursor = Validate.gridMove(dir, cursor, count, columns)
     else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activate(cursor)
     else return false
     pointer = false
