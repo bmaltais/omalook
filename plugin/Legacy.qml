@@ -1,14 +1,12 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Validate.js" as Validate
 
-// What the panel did before its redesign, kept as it was until steps 4 and 5 replace each block with its new page:
+// What the panel did before its redesign, kept as it was until step 5 replaces it with its new page:
 //   Extras of the look  -> step 5, the Extras page
-//   Accent colour       -> step 4, the accent row
-// (The Themes list is gone: the Colours grid and the Themes page, ThemeGrid and ThemesPage, replace it.)
+// (The Themes list and the Accent colour are gone: the Colours grid and the Themes page, ThemeGrid and ThemesPage, and the accent
+// row, AccentRow, replace them.)
 // It shows what Model read and calls Model's actions, exactly as the old card did.
 Item {
   id: root
@@ -50,25 +48,6 @@ Item {
     }
   }
 
-  component ActionButton: Button {
-    bordered: true
-    focusable: true
-    foreground: root.foreground
-    fontFamily: root.fontFamily
-    fontSize: Style.font.bodySmall
-    opacity: enabled ? 1 : 0.45
-  }
-
-  component Swatch: Rectangle {
-    property string hex: ""
-    width: Style.space(14)
-    height: width
-    radius: Style.cornerRadius > 0 ? width / 4 : 0
-    color: hex === "" ? "transparent" : hex
-    border.width: 1
-    border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.35)
-  }
-
   Column {
     id: column
     width: parent.width
@@ -96,104 +75,6 @@ Item {
           titleSize: Style.font.bodySmall
           descriptionSize: Style.font.caption
           onClicked: root.model.setExtra(modelData.name, !checked)
-        }
-      }
-
-      // ---- 4. accent
-      SectionTitle { visible: root.model.canAccent; text: strings.t("accent.header") }
-      Row {
-        visible: root.model.canAccent && root.model.accent !== null
-        spacing: Style.space(8)
-        Swatch { anchors.verticalCenter: parent.verticalCenter; hex: root.model.accent && root.model.accent.base ? root.model.accent.base : "" ; visible: hex !== "" }
-        Text {
-          textFormat: Text.PlainText
-          anchors.verticalCenter: parent.verticalCenter
-          text: {
-            var a = root.model.accent
-            if (!a) return ""
-            if (a.mode === "given") return strings.t("accent.given").arg(a.base)
-            if (a.mode === "wallpaper") return strings.t("accent.wallpaper").arg(a.base)
-            return strings.t("accent.shipped")
-          }
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-      }
-      Note { visible: root.model.canAccent && root.model.accent !== null && root.model.accent.themes.length === 0; text: strings.t("accent.empty") }
-      Column {
-        visible: root.model.canAccent && root.model.accent !== null
-        width: parent.width
-        spacing: Style.space(3)
-        Repeater {
-          model: root.model.canAccent && root.model.accent ? root.model.accent.themes : []
-          delegate: Item {
-            required property var modelData
-            readonly property bool measured: typeof modelData.accentContrast === "number"
-            readonly property bool low: measured && modelData.accentContrast < 4.5
-            width: parent.width
-            height: Math.max(swatchItem.height, themeText.implicitHeight)
-            Swatch { id: swatchItem; hex: modelData.accent ? modelData.accent : ""; anchors.verticalCenter: parent.verticalCenter }
-            Text {
-              id: themeText
-              anchors.left: swatchItem.right
-              anchors.leftMargin: Style.space(8)
-              anchors.right: contrastText.left
-              anchors.rightMargin: Style.space(8)
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              elide: Text.ElideRight
-              text: modelData.name
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            Text {
-              id: contrastText
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: !parent.measured ? "" : strings.t("accent.contrast").arg(Commons.I18n.formatNumber(modelData.accentContrast, 1)) + (parent.low ? " · " + strings.t("accent.low") : "")
-              color: parent.low ? root.warn : root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-        }
-      }
-      Column {
-        visible: root.model.canAccent
-        width: parent.width
-        spacing: Style.space(6)
-        Row {
-          width: parent.width
-          spacing: Style.space(6)
-          TextField {
-            id: hexField
-            width: parent.width - applyButton.width - parent.spacing
-            placeholderText: strings.t("accent.placeholder")
-            foreground: root.foreground
-            font.pixelSize: Style.font.bodySmall
-            enabled: !root.busy
-            maximumLength: 7
-            onAccepted: applyButton.clicked()
-          }
-          ActionButton {
-            id: applyButton
-            text: strings.t("accent.apply")
-            enabled: !root.busy && Validate.hexColor(hexField.text) !== ""
-            onClicked: if (root.model.applyAccent(hexField.text)) hexField.text = ""
-          }
-        }
-        Note {
-          visible: hexField.text.trim() !== "" && Validate.hexColor(hexField.text) === ""
-          text: strings.t("accent.invalid")
-          color: root.warn
-        }
-        Row {
-          spacing: Style.space(6)
-          ActionButton { text: strings.t("accent.fromWallpaper"); enabled: !root.busy; onClicked: root.model.accentFromWallpaper() }
-          ActionButton { text: strings.t("accent.reset"); enabled: !root.busy; onClicked: root.model.accentReset() }
         }
       }
     }

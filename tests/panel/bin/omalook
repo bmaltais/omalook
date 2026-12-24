@@ -37,6 +37,14 @@ case "$1" in
       *) avail --arg n "${2:-}" 'map(if .name == $n then .dressed = true | .dressedAs = ("windows-" + $n) else . end)'
          [[ ${3:-} != --use ]] || omarchy theme set "windows-$2" --quiet ;;
     esac ;;
+  # accent changes what `accent --status --json` says, the way ./accent would
+  accent)
+    acc() { jq "$@" "$state/accent.json" >"$state/accent.new" && mv "$state/accent.new" "$state/accent.json"; }
+    case "${2:-}" in
+      --reset) acc '.mode = "shipped" | .base = null | .source = null' ;;
+      --from-wallpaper) acc '.mode = "wallpaper" | .base = "#eeaf6e" | .source = "wallpaper"' ;;
+      "#"*) acc --arg c "$2" '.mode = "given" | .base = $c | .source = "given"' ;;
+    esac ;;
   set) edit --arg l "$2" '.look = $l | .looks |= map(if .name == $l then .installState = "installed" else . end)' ;;
 esac
 exit 0

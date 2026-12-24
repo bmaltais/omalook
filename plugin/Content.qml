@@ -44,6 +44,7 @@ FocusScope {
   readonly property alias refreshButton: refreshButton
   readonly property alias retryButton: retryButton
   readonly property alias legacy: legacy
+  readonly property alias accentRow: accentChooser
   readonly property alias colourGrid: colourGrid
   readonly property alias themesLink: themesLinkButton
   readonly property Item themesPage: pageStack.drillPage
@@ -63,11 +64,12 @@ FocusScope {
   implicitWidth: Style.space(520)
   implicitHeight: pageStack.implicitHeight + (footer.visible ? footer.height + Style.spacing.xl : 0)
 
-  // Escape closes what was opened last: the question, then a drill-in page, then the card.
+  // Escape closes what was opened last: the question (or the field of Custom…), then a drill-in page, then the card.
   function closeOne() {
     if (confirmLook !== "") { confirmLook = ""; lookPicker.takeFocus(); return "question" }
     if (confirmRemove !== "") { confirmRemove = ""; return "question" }
     if (pageStack.drilled) { confirmRemove = ""; pageStack.pop(); themesLinkButton.forceActiveFocus(); return "page" }
+    if (accentChooser.closeField()) return "question"
     closeRequested()
     return "card"
   }
@@ -98,7 +100,14 @@ FocusScope {
     }
     return out
   }
+  // the look's own themes by folder name: what the accent row calls them
+  readonly property var ownLabels: {
+    var out = {}
+    ownEntries.forEach(function(e) { out[e.source] = e.label })
+    return out
+  }
   readonly property var tiles: Validate.mainTiles(ownEntries, model.themes, mainTileMax)
+  readonly property bool accentShown: model.loaded && model.canAccent
   readonly property bool coloursShown: model.loaded && model.lookInstalled && tiles.length > 0
   // the theme whose command runs now (the activity names it as the footer says it)
   readonly property string workingTheme: model.activity && ["use", "redress", "remove"].indexOf(model.activity.kind) >= 0 ? model.activity.arg : ""
@@ -482,7 +491,28 @@ FocusScope {
           }
         }
 
-        // ---- extras and accent: the old sections, until steps 4 and 5 replace them
+        // ---- the accent colour
+        PanelSectionHeader {
+          visible: root.accentShown
+          width: parent.width
+          text: strings.t("accent.header").toUpperCase()
+          font.letterSpacing: 1.2
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        AccentRow {
+          id: accentChooser
+          visible: root.accentShown
+          width: parent.width
+          enabled: !root.busy
+          model: root.model
+          ownLabels: root.ownLabels
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onSubmitted: root.returnItem = accentChooser.group
+        }
+
+        // ---- extras: the old section, until step 5 replaces it
         Legacy {
           id: legacy
           visible: root.model.loaded
