@@ -351,6 +351,13 @@ knows the theme names and extras without fetching; after checkout it refuses a r
 the registered one. `omalook add PATH` registers a folder instead and reads its manifest live: for a look under
 development, with no clone and no pin.
 
+**Keeping the built-in pins current.** A pin does not follow its repo: a fresh install gets the pinned commit, not main. So
+after every merge in a look repo (omadows, omatosh), run `scripts/pin NAME REPO-DIR` and merge the bump here. `scripts/check-pins`
+(part of `scripts/check`) reminds you: for a look repo on this machine it fetches `origin main` (read-only, 15 s limit) and
+prints `warn: omadows main is N commits ahead of its pin (aaaaaaa..bbbbbbb): run scripts/pin windows ~/github/omadows`; a pin
+that main's history does not hold (rewritten or diverged) is a warning too. Warnings never fail the check, and with no
+network or no remote it says `could not reach the remote` and goes on. A repo that lacks the pinned commit still fails.
+
 ## What it keeps
 
 | Where | What |
@@ -365,7 +372,7 @@ Nothing else of yours is touched except through a look's own installer and extra
 ## Testing
 
 `scripts/check` runs shellcheck, validates the shipped looks (and that they match the repos' own `omalook.json` at the
-pinned commit when those sit in `~/github`; `scripts/check-pins` fails when such a repo lacks the pinned commit: `git fetch` it), and `tests/omalook.sh`: fake looks, a scratch `HOME`, a stub `omarchy`,
+pinned commit when those sit in `~/github`; `scripts/check-pins` fails when such a repo lacks the pinned commit: `git fetch` it, and warns when its main is ahead of the pin), and `tests/omalook.sh`: fake looks, a scratch `HOME`, a stub `omarchy`,
 prompts answered through a real pty. It covers set on an installed look, on a missing look answering n and y, `--yes`,
 no terminal, first-switch-only recording, `stock` keeping the theme files, a foreign folder, offline and wrong-commit
 failures, an owner's extra left alone, a failing extra, `add`, `remove`, the chain of earlier themes (with a loop and a
