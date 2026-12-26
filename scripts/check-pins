@@ -5,13 +5,13 @@
 # Then it fetches `origin main` of that repo (read-only: remote-tracking refs only, 15 s limit, no prompt) and WARNS, exit status
 # unchanged, when main is ahead of the pin (run scripts/pin) or the pin is not on main's history (rewritten or diverged). With no
 # remote or no network it says "could not reach the remote" and goes on.
-# Default LOOKS-DIR is looks/, default repos are ~/github/omadows and ~/github/omatosh. Exit 1 on any failure.
+# Default LOOKS-DIR is looks/, default repos are ~/github/omadows, ~/github/omatosh and ~/github/omaneu. Exit 1 on any failure.
 set -u
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 looks=${1:-$root/looks}
 (($# > 1)) && shift
 repos=("$@")
-((${#repos[@]})) || repos=("$HOME/github/omadows" "$HOME/github/omatosh")
+((${#repos[@]})) || repos=("$HOME/github/omadows" "$HOME/github/omatosh" "$HOME/github/omaneu")
 failed=0
 fail() { echo "FAIL: $*"; failed=1; }
 warn() { echo "warn: $*"; }

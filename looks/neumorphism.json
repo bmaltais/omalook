@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "neumorphism",
+  "title": "Neumorphism look (omaneu)",
+  "label": "Neumorphism",
+  "tagline": "Soft UI: pale surfaces, big rounding, soft shadows",
+  "layout": "tiled",
+  "marker": ".omaneu",
+  "themes": {
+    "dark": "neumorphism",
+    "light": "neumorphism-light"
+  },
+  "source": {
+    "git": "https://github.com/bmaltais/omaneu",
+    "commit": "14414eb65501d30efa85febc8170e0d49739d47f"
+  },
+  "install": [
+    "./install.sh",
+    "--files-only"
+  ],
+  "uninstall": [
+    "./uninstall.sh"
+  ],
+  "previousState": "extras",
+  "extras": {
+    "command": [
+      "./extras"
+    ],
+    "available": []
+  }
+}
