@@ -696,10 +696,14 @@ wanted_extras() {
   esac
 }
 
+# The commit a git look's theme files were installed from is kept in its clone, so set can tell when the pin has moved on.
+# A look without that note is installed again; a path look is only installed when asked.
+files_current() { [[ $L_kind == path || $(cat "$L_path/.git/omalook-installed" 2>/dev/null) == "$L_commit" ]]; }
 install_files() {
   say "installing $L_name ($(source_label))"
   run_cmd .install || die "the installer of $L_name failed; see above."
   [[ $(install_state) == installed ]] || die "$L_name did not install its theme folders; see above."
+  [[ $L_kind == path ]] || echo "$L_commit" >"$L_path/.git/omalook-installed"
 }
 
 # Turn off every managed extra that the target look does not want on (all of them when target is empty).
@@ -779,7 +783,10 @@ cmd_set() {
       ensure_source
       install_files
       ;;
-    installed) ensure_source ;;
+    installed)
+      ensure_source
+      files_current || install_files
+      ;;
   esac
 
   record_original_once

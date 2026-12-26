@@ -58,6 +58,16 @@ om set neumorphism --mode light >/dev/null 2>&1 || fail "set --mode light failed
 om set neumorphism --mode dark >/dev/null 2>&1 || fail "set --mode dark failed"
 [[ $(active) == neumorphism ]] || fail "set --mode dark: active theme is $(active)"
 om status --json >"$scratch/status.json" 2>&1 || fail "status --json failed"
+# a newer pin: set brings the theme files up to date, and leaves them alone when they are
+clone=$(find "$home/.local" -type d -path '*neumorphism/.git' | head -1)
+echo old >"$themes/neumorphism/shell.depth.toml"
+om set neumorphism --mode dark >/dev/null 2>&1 || fail "set again failed"
+[[ $(cat "$themes/neumorphism/shell.depth.toml") == old ]] || fail "set: installed again with the same pin"
+echo "0000000000000000000000000000000000000000" >"$clone/omalook-installed"
+om set neumorphism --mode dark >/dev/null 2>&1 || fail "set with a newer pin failed"
+cmp -s "$themes/neumorphism/shell.depth.toml" <(git -C "$repo" show "$commit:themes/neumorphism/shell.depth.toml") ||
+  fail "set: kept the old theme files after the pin moved"
+om status --json >"$scratch/status.json" 2>&1 || fail "status --json failed"
 jq -e '.look == "neumorphism" and (.looks[] | select(.name == "neumorphism") | .layout == "tiled" and .label == "Neumorphism"
   and ([.extras[] | .name] == ["depth"]) and .themes.dark == "neumorphism")' "$scratch/status.json" >/dev/null ||
   fail "status --json: not as the manifest says: $(cat "$scratch/status.json")"

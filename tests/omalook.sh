@@ -91,9 +91,10 @@ om set one >"$scratch/out" 2>&1 || { fail "set on an installed look failed"; cat
 [[ $(active) == one ]] || fail "set: theme is $(active), not one"
 [[ $(extras_on one) == "alpha beta " ]] || fail "set: extras on are '$(extras_on one)', not the defaults alpha beta"
 [[ $(st .previousTheme) == '"tokyo-night"' && $(st .current) == '"one"' && $(st '.managed.one') == '["alpha","beta"]' ]] || fail "set: state is $(cat "$state")"
-! grep -q 'one install' "$home/calls" || fail "set: reinstalled an installed look"
 [[ $(calls | tail -1) == "theme one" ]] || fail "set: the theme was not the last step"
+: >"$home/calls"   # installed by hand, so the first set installed it again: only then is its version known
 om set one --yes >/dev/null 2>&1 || fail "set again failed"
+! grep -q 'one install' "$home/calls" || fail "set twice: reinstalled an up-to-date look"
 [[ $(st .managed.one) == '["alpha","beta"]' ]] || fail "set twice: managed list changed: $(st .managed.one)"
 
 # ---- the earlier theme is recorded on the first switch only; the old look's extras go off, the new one's on
