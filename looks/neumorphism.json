@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omaneu",
-    "commit": "14414eb65501d30efa85febc8170e0d49739d47f"
+    "commit": "04d38475316878aeac48fb90d2f18d8039845f1b"
   },
   "install": [
     "./install.sh",
@@ -26,6 +26,14 @@
     "command": [
       "./extras"
     ],
-    "available": []
+    "available": [
+      {
+        "name": "depth",
+        "description": "raised buttons and sunk wells in the Omarchy shell, as a patch on your Omarchy git checkout; off takes it out again",
+        "default": true,
+        "label": "Raised buttons, sunk wells",
+        "summary": "Gives the shell's buttons, sliders and fields real depth. It changes your Omarchy git checkout; turning it off puts it back."
+      }
+    ]
   }
 }

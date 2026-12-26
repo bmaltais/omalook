@@ -18,20 +18,21 @@ done
 # ---- the same look repos, when they sit next to this one: they must hold the pin, and their omalook.json is what it says
 "$root/scripts/check-pins" || failed=1
 
-# ---- omalook against fake looks, in scratch homes
-"$root/tests/omalook.sh" || failed=1
-
-# ---- the neumorphism look, shipped and real: installed at its pin from the local omaneu clone, in a scratch home
-"$root/tests/neumorphism.sh" || failed=1
-
-# ---- the panel's words: every string it asks for is in plugin/i18n/en.json, and every string there is asked for
-"$root/tests/i18n.sh" || failed=1
-
-# ---- the settings panel's QML, offscreen against a stub omalook (skips itself with no quickshell or no Omarchy checkout)
-"$root/tests/panel/run.sh" || failed=1
-
-# ---- the owner's real situation, with the real omadows and omatosh repos (skips itself when they are not at ~/github)
-"$root/tests/owner-situation.sh" || failed=1
+# ---- the tests, side by side (each has its own scratch home), printed in this order:
+# omalook against fake looks; the shipped neumorphism look at its pin; the panel's words (en.json); the panel's QML, offscreen;
+# the owner's real situation with the real omadows and omatosh. All but the first and the words skip themselves without what they need.
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+tests=(omalook.sh neumorphism.sh i18n.sh panel/run.sh owner-situation.sh)
+pids=()
+for t in "${tests[@]}"; do
+  "$root/tests/$t" >"$logs/${t//\//-}" 2>&1 &
+  pids+=($!)
+done
+for i in "${!tests[@]}"; do
+  wait "${pids[i]}" || { echo "FAIL: tests/${tests[i]}"; failed=1; }
+  cat "$logs/${tests[i]//\//-}"
+done
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
