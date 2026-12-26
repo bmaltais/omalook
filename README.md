@@ -5,10 +5,11 @@ Switch the whole desktop look of [Omarchy](https://omarchy.org) in one step:
 ```bash
 omalook set windows        # the Windows 11 look (omadows)
 omalook set macos          # the macOS look (omatosh)
+omalook set neumorphism    # the soft-UI look (omaneu): pale surfaces, big rounding, soft shadows
 omalook set stock          # back to the theme you had, every extra off
 ```
 
-Words: an Omarchy **theme** is colours and wallpapers. A **look** (`windows`, `macos`, or `stock` for none) is the shape,
+Words: an Omarchy **theme** is colours and wallpapers. A **look** (`windows`, `macos`, `neumorphism`, or `stock` for none) is the shape,
 keys and behaviour of the desktop on top of a theme. A **dressed theme** is an Omarchy theme rendered for a look
 (`windows-<theme>`, made by the look's own `dress` command). Omarchy's own picker already lists every installed theme,
 and `omarchy theme set` switches one. omalook is not a second picker. It adds what a *look* needs on top of a theme:
@@ -36,13 +37,13 @@ your earlier values put back, when you leave it. It is one bash script plus `jq`
 | `omalook validate PATH\|FILE` | Check a look's `omalook.json`: problems (exit 1), and warnings (an unknown `layout`, a `preview` that is not a safe path) that leave it valid. |
 
 Put `omalook` on your `PATH` with `./install.sh` (a symlink `~/.local/bin/omalook` to this folder's script; it refuses a
-file or link of that name that is not its own, and `./install.sh --uninstall` removes the link). `windows` and `macos` are
+file or link of that name that is not its own, and `./install.sh --uninstall` removes the link). `windows`, `macos` and `neumorphism` are
 known out of the box (`looks/`); `omalook add` registers more.
 
 ## What `set` does
 
 1. The look must be known; otherwise the known looks are listed and the exit status is 1.
-2. **Installed?** Its theme folders exist and carry the look's marker file (`.omadows`, `.omatosh`). A folder of a
+2. **Installed?** Its theme folders exist and carry the look's marker file (`.omadows`, `.omatosh`, `.omaneu`). A folder of a
    theme's name that is *not* the look's is somebody's own: omalook refuses, even with `--yes`.
 3. **Not installed: it asks first.** Nothing is installed silently:
 
@@ -313,7 +314,7 @@ cannot be set) does not save twice: the retry keeps the first snapshot.
 
 ## A look: `omalook.json`
 
-JSON, because `jq` is already needed and bash cannot read TOML. It ships in the look's repo (omadows and omatosh have
+JSON, because `jq` is already needed and bash cannot read TOML. It ships in the look's repo (omadows, omatosh and omaneu have
 one) and is registered by `omalook add`.
 
 ```json
@@ -414,6 +415,7 @@ card there. It skips itself without quickshell and an Omarchy checkout. `tests/o
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its
 own installers, `add`, `set windows`, `set macos`, `set windows`, `set stock` ends on the original theme with every
 value back (a tweak in each look kept for it), a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.
+`tests/neumorphism.sh` installs the shipped `neumorphism` look from the local omaneu clone (`~/github/omaneu`) at its pin and runs `list`, `set --yes`, `--mode`, `status --json`, `stock` and `remove` in a scratch home; it skips itself when the clone or the pinned commit is missing. `neumorphism` is a look with no extras (its `extras` command answers `status`, `keys` and `previous-theme` and nothing else).
 It never touches your home and never runs `omarchy theme set` for real.
 
 ## Licence
