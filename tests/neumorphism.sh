@@ -15,7 +15,7 @@ failed=0
 fail() { echo "FAIL: $*"; failed=1; }
 
 b=$scratch/bin
-mkdir -p "$b" "$scratch/builtin"
+mkdir -p "$b" "$scratch/builtin" "$scratch/omarchy/shell"
 cat >"$b/omarchy" <<'STUB'
 #!/bin/bash
 [[ $1 == theme && $2 == set ]] || exit 2
@@ -36,7 +36,8 @@ new_home() { # new_home NAME ACTIVE-THEME
   mkdir -p "$home/.local/state/omarchy/current" "$themes"
   echo "$2" >"$home/.local/state/omarchy/current/theme.name"
 }
-run() { env -i PATH="$b:/usr/bin" HOME="$home" LANG=C.UTF-8 OMALOOK_BUILTIN_DIR="$scratch/builtin" "$@"; }
+# OMARCHY_PATH names a folder that is not a git checkout: the depth extra patches a checkout, and must never find a real one here
+run() { env -i PATH="$b:/usr/bin" HOME="$home" LANG=C.UTF-8 OMARCHY_PATH="$scratch/omarchy" OMALOOK_BUILTIN_DIR="$scratch/builtin" "$@"; }
 om() { run "$root/omalook" "$@"; }
 active() { cat "$home/.local/state/omarchy/current/theme.name"; }
 
@@ -49,7 +50,7 @@ om set neumorphism --yes >"$scratch/out" 2>&1 || { fail "set neumorphism --yes f
 grep -q 'your earlier theme: tokyo-night' "$scratch/out" || fail "set: did not record tokyo-night: $(cat "$scratch/out")"
 [[ $(active) == neumorphism || $(active) == neumorphism-light ]] || fail "set: active theme is $(active)"
 for t in neumorphism neumorphism-light; do
-  for f in colors.toml hyprland.lua shell.bar.toml neumorphism.lua .omaneu; do [[ -f $themes/$t/$f ]] || fail "set: $t/$f missing"; done
+  for f in colors.toml hyprland.lua shell.bar.toml shell.depth.toml neumorphism.lua .omaneu; do [[ -f $themes/$t/$f ]] || fail "set: $t/$f missing"; done
 done
 om list | grep -qE '^neumorphism +installed' || fail "list: neumorphism is not installed after set"
 om set neumorphism --mode light >/dev/null 2>&1 || fail "set --mode light failed"
@@ -58,9 +59,12 @@ om set neumorphism --mode dark >/dev/null 2>&1 || fail "set --mode dark failed"
 [[ $(active) == neumorphism ]] || fail "set --mode dark: active theme is $(active)"
 om status --json >"$scratch/status.json" 2>&1 || fail "status --json failed"
 jq -e '.look == "neumorphism" and (.looks[] | select(.name == "neumorphism") | .layout == "tiled" and .label == "Neumorphism"
-  and (.extras | length) == 0 and .themes.dark == "neumorphism")' "$scratch/status.json" >/dev/null ||
+  and ([.extras[] | .name] == ["depth"]) and .themes.dark == "neumorphism")' "$scratch/status.json" >/dev/null ||
   fail "status --json: not as the manifest says: $(cat "$scratch/status.json")"
-om extras on anything >/dev/null 2>&1 && fail "extras on: a look with no extras took one"
+om extras on anything >/dev/null 2>&1 && fail "extras on: took an extra the look does not have"
+om extras on depth >"$scratch/out" 2>&1 && fail "extras on depth: said yes without a git checkout of Omarchy"
+[[ -z $(find "$scratch/omarchy" -type f) ]] || fail "extras on depth: wrote into a folder that is not a checkout"
+grep -q 'not a git checkout' "$scratch/out" || fail "extras on depth: did not say why not: $(cat "$scratch/out")"
 om set stock >"$scratch/out" 2>&1 || { fail "set stock failed"; cat "$scratch/out"; }
 [[ $(active) == tokyo-night ]] || fail "stock: active theme is $(active), not tokyo-night"
 [[ -f $themes/neumorphism/.omaneu ]] || fail "stock: deleted a theme"

@@ -415,7 +415,7 @@ card there. It skips itself without quickshell and an Omarchy checkout. `tests/o
 real situation with the real omadows and omatosh repos at `~/github`: Omadows active from before omalook, its extras on from its
 own installers, `add`, `set windows`, `set macos`, `set windows`, `set stock` ends on the original theme with every
 value back (a tweak in each look kept for it), a second `stock` does nothing, a fresh machine keeps its theme, and your own floating default is left alone.
-`tests/neumorphism.sh` installs the shipped `neumorphism` look from the local omaneu clone (`~/github/omaneu`) at its pin and runs `list`, `set --yes`, `--mode`, `status --json`, `stock` and `remove` in a scratch home; it skips itself when the clone or the pinned commit is missing. `neumorphism` is a look with no extras (its `extras` command answers `status`, `keys` and `previous-theme` and nothing else).
+`tests/neumorphism.sh` installs the shipped `neumorphism` look from the local omaneu clone (`~/github/omaneu`) at its pin and runs `list`, `set --yes`, `--mode`, `status --json`, `stock` and `remove` in a scratch home; it skips itself when the clone or the pinned commit is missing. The look's one extra, `depth`, patches an Omarchy git checkout, so the test points `OMARCHY_PATH` at a folder that is not one and checks that nothing is written there.
 It never touches your home and never runs `omarchy theme set` for real.
 
 ## Licence
