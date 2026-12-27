@@ -12,7 +12,7 @@
   },
   "source": {
     "git": "https://github.com/bmaltais/omaneu",
-    "commit": "2356807dc6015552a734a9ec6a94f9e377817204"
+    "commit": "7a0fc6240cf868d82dff715b402fc367192c72f0"
   },
   "install": [
     "./install.sh",
